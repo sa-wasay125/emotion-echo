@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>EmotionEcho — Feel Understood</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="css/main.css"/>
+  <style>
+
+    /* ── Layout ── */
+    body { overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
+
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 1.5rem;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      backdrop-filter: blur(12px);
+      background: rgba(14,13,18,0.7);
+      z-index: 100;
+      flex-shrink: 0;
+    }
+    .header-left { display: flex; align-items: center; gap: 1rem; }
+    .logo {
+      display: flex; align-items: center; gap: 0.5rem;
+      font-family: var(--font-display); font-weight: 700;
+      font-size: 1rem; color: var(--text-primary);
+    }
+    .logo-icon { color: var(--accent); animation: logoSpin 8s linear infinite; }
+    #buddyLabel {
+      font-size: 0.72rem; color: var(--accent);
+      font-family: var(--font-mono); opacity: 0.9;
+    }
+    .header-right { display: flex; align-items: center; gap: 0.75rem; }
+    .status-pill {
+      display: flex; align-items: center; gap: 0.4rem;
+      font-family: var(--font-mono); font-size: 0.68rem;
+      color: var(--text-muted);
+    }
+    .status-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--text-muted);
+      transition: background 0.3s;
+    }
+    .status-dot.active { background: #5BA85B; box-shadow: 0 0 6px #5BA85B; }
+
+    /* ── Main video call area ── */
+    .call-area {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* ── User camera side ── */
+    .user-side {
+      position: relative;
+      background: #0A0910;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: 1px solid rgba(255,255,255,0.06);
+    }
+    #videoEl {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      opacity: 0;
+      transition: opacity 0.5s;
+    }
+    #videoEl.active { opacity: 1; }
+
+    .user-label {
+      position: absolute; bottom: 1rem; left: 1rem;
+      font-family: var(--font-mono); font-size: 0.68rem;
+      color: rgba(255,255,255,0.5);
+      background: rgba(0,0,0,0.4);
+      padding: 0.3rem 0.7rem; border-radius: 20px;
+      backdrop-filter: blur(8px);
+    }
+
+    /* Emotion pill over user camera */
+    .emotion-pill {
+      position: absolute; top: 1rem; left: 50%;
+      transform: translateX(-50%);
+      display: flex; align-items: center; gap: 0.5rem;
+      background: rgba(0,0,0,0.5);
+      border: 1px solid rgba(255,255,255,0.1);
+      padding: 0.4rem 0.9rem; border-radius: 20px;
+      backdrop-filter: blur(12px);
+      font-family: var(--font-mono); font-size: 0.72rem;
+      color: var(--text-secondary);
+      transition: all 0.3s;
+      white-space: nowrap;
+    }
+    .emotion-pill .e-glyph { font-size: 1rem; }
+    .emotion-pill .e-label { text-transform: capitalize; }
+    .emotion-pill .e-conf  { color: var(--text-muted); font-size: 0.65rem; }
+
+    /* Latency badge */
+    .latency-badge {
+      position: absolute; bottom: 1rem; right: 1rem;
+      font-family: var(--font-mono); font-size: 0.62rem;
+      color: rgba(255,255,255,0.3);
+      background: rgba(0,0,0,0.3);
+      padding: 0.2rem 0.5rem; border-radius: 8px;
+    }
+
+    /* Sensing controls */
+    .sensing-controls {
+      position: absolute; top: 1rem; left: 1rem;
+      display: flex; gap: 0.5rem;
+    }
+    .sense-btn {
+      font-family: var(--font-mono); font-size: 0.65rem;
+      padding: 0.3rem 0.7rem; border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(0,0,0,0.4);
+      color: var(--text-muted);
+      cursor: pointer; transition: all 0.2s;
+      backdrop-filter: blur(8px);
+    }
+    .sense-btn.on {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: rgba(201,169,110,0.1);
+    }
+
+    /* ── Sam's side ── */
+    .sam-side {
+      position: relative;
+      background: #0D0B16;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .avatar-wrap {
+      position: relative;
+      width: 70%;
+      max-width: 360px;
+      aspect-ratio: 1;
+    }
+    .sam-label {
+      position: absolute; bottom: 1rem; right: 1rem;
+      font-family: var(--font-mono); font-size: 0.68rem;
+      color: rgba(255,255,255,0.5);
+      background: rgba(0,0,0,0.4);
+      padding: 0.3rem 0.7rem; border-radius: 20px;
+      backdrop-filter: blur(8px);
+    }
+    .sam-emotion-label {
+      position: absolute; top: 1rem; right: 50%;
+      transform: translateX(50%);
+      font-family: var(--font-mono); font-size: 0.68rem;
+      color: var(--text-muted);
+      background: rgba(0,0,0,0.4);
+      padding: 0.3rem 0.7rem; border-radius: 20px;
+      backdrop-filter: blur(8px);
+      white-space: nowrap;
+    }
+
+    /* Sam speaking indicator */
+    .sam-speaking {
+      position: absolute;
+      bottom: 1rem; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 4px;
+      opacity: 0; transition: opacity 0.3s;
+    }
+    .sam-speaking.visible { opacity: 1; }
+    .speak-bar {
+      width: 3px; height: 16px;
+      background: var(--accent); border-radius: 2px;
+      animation: speakBounce 0.6s ease-in-out infinite alternate;
+    }
+    .speak-bar:nth-child(2) { animation-delay: 0.1s; height: 24px; }
+    .speak-bar:nth-child(3) { animation-delay: 0.2s; }
+    @keyframes speakBounce {
+      from { transform: scaleY(0.4); }
+      to   { transform: scaleY(1); }
+    }
+
+    /* ── Floating chat panel ── */
+    .chat-panel {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      max-height: 45vh;
+      background: rgba(14,13,18,0.88);
+      border-top: 1px solid rgba(255,255,255,0.07);
+      backdrop-filter: blur(24px);
+      display: flex;
+      flex-direction: column;
+      transform: translateY(calc(100% - 52px));
+      transition: transform 0.35s cubic-bezier(0.4,0,0.2,1);
+      z-index: 50;
+    }
+    .chat-panel.open { transform: translateY(0); }
+
+    /* Chat toggle bar */
+    .chat-toggle {
+      height: 52px;
+      display: flex; align-items: center;
+      justify-content: space-between;
+      padding: 0 1.5rem;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .chat-toggle-left {
+      display: flex; align-items: center; gap: 0.75rem;
+      font-family: var(--font-mono); font-size: 0.72rem;
+      color: var(--text-secondary);
+    }
+    .chat-unread {
+      width: 18px; height: 18px; border-radius: 50%;
+      background: var(--accent); color: var(--ink);
+      font-size: 0.6rem; font-weight: 700;
+      display: none; align-items: center; justify-content: center;
+    }
+    .chat-unread.visible { display: flex; }
+    .chat-chevron {
+      font-size: 0.75rem; color: var(--text-muted);
+      transition: transform 0.3s;
+    }
+    .chat-panel.open .chat-chevron { transform: rotate(180deg); }
+
+    /* Emotion ribbon inside chat */
+    .emotion-ribbon {
+      padding: 0.4rem 1.5rem;
+      font-family: var(--font-mono); font-size: 0.68rem;
+      color: var(--text-muted);
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      flex-shrink: 0;
+      display: none;
+    }
+    .emotion-ribbon.visible { display: block; }
+
+    /* Messages */
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      scroll-behavior: smooth;
+    }
+    .chat-messages::-webkit-scrollbar { width: 3px; }
+    .chat-messages::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.1); border-radius: 2px;
+    }
+
+    /* Message bubbles */
+    .msg {
+      display: flex;
+      flex-direction: column;
+      max-width: 70%;
+      gap: 0.2rem;
+      animation: msgPop 0.25s var(--ease-out-expo) both;
+    }
+    @keyframes msgPop {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .msg.user { align-self: flex-end; align-items: flex-end; }
+    .msg.assistant { align-self: flex-start; align-items: flex-start; }
+    .msg.system { align-self: center; align-items: center; max-width: 90%; }
+
+    .msg-bubble {
+      padding: 0.65rem 0.9rem;
+      border-radius: 16px;
+      font-size: 0.88rem;
+      line-height: 1.55;
+      color: var(--text-primary);
+    }
+    .msg.user .msg-bubble {
+      background: var(--accent);
+      color: var(--ink);
+      border-bottom-right-radius: 4px;
+    }
+    .msg.assistant .msg-bubble {
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-bottom-left-radius: 4px;
+    }
+    .msg.system .msg-bubble {
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      border: none; padding: 0.2rem 0;
+    }
+    .msg-time {
+      font-family: var(--font-mono); font-size: 0.62rem;
+      color: var(--text-muted); padding: 0 0.3rem;
+    }
+
+    /* Typing indicator */
+    .typing-bubble {
+      display: none;
+      align-self: flex-start;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 16px; border-bottom-left-radius: 4px;
+      padding: 0.7rem 1rem;
+    }
+    .typing-bubble.visible { display: flex; gap: 4px; align-items: center; }
+    .typing-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--text-muted);
+      animation: typingBounce 1.2s ease-in-out infinite;
+    }
+    .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes typingBounce {
+      0%,60%,100% { transform: translateY(0); }
+      30%         { transform: translateY(-6px); }
+    }
+
+    /* Chat input */
+    .chat-input-row {
+      display: flex; align-items: center; gap: 0.75rem;
+      padding: 0.75rem 1.25rem;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      flex-shrink: 0;
+    }
+    .chat-input {
+      flex: 1;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 24px;
+      padding: 0.65rem 1rem;
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      font-size: 0.88rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .chat-input::placeholder { color: var(--text-muted); }
+    .chat-input:focus { border-color: rgba(201,169,110,0.4); }
+    .send-btn {
+      width: 38px; height: 38px; border-radius: 50%;
+      background: var(--accent); border: none;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: opacity 0.2s, transform 0.15s;
+      flex-shrink: 0; color: var(--ink); font-size: 1rem;
+    }
+    .send-btn:hover { opacity: 0.85; }
+    .send-btn:active { transform: scale(0.92); }
+
+    /* ── Session control button ── */
+    .session-btn {
+      font-family: var(--font-mono); font-size: 0.72rem;
+      padding: 0.45rem 1rem; border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05);
+      color: var(--text-secondary);
+      cursor: pointer; transition: all 0.2s;
+    }
+    .session-btn:hover { border-color: rgba(255,100,100,0.4); color: #D95B5B; }
+    .session-btn.start {
+      border-color: rgba(91,168,91,0.4);
+      color: #5BA85B;
+      background: rgba(91,168,91,0.08);
+    }
+
+    /* ── Emotion trail (moved to header) ── */
+    .trail-wrap {
+      display: flex; gap: 4px; align-items: center;
+    }
+    .trail-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--text-muted); opacity: 0.5;
+      font-size: 0.6rem;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    /* ── Analytics sidebar ── */
+    .analytics-btn {
+      font-family: var(--font-mono); font-size: 0.68rem;
+      padding: 0.35rem 0.75rem; border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.1);
+      background: transparent; color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    /* No camera placeholder */
+    .no-camera {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 1rem; color: var(--text-muted);
+      font-family: var(--font-mono); font-size: 0.8rem;
+    }
+    .no-camera-icon { font-size: 3rem; opacity: 0.4; }
+
+  </style>
+</head>
+<body>
+
+<!-- Ambient background -->
+<div class="bg-canvas">
+  <div class="bg-orb bg-orb--a"></div>
+  <div class="bg-orb bg-orb--b"></div>
+  <div class="bg-orb bg-orb--c"></div>
+  <div class="bg-noise"></div>
+</div>
+
+<!-- ── Header ── -->
+<header class="app-header">
+  <div class="header-left">
+    <div class="logo">
+      <span class="logo-icon">◎</span>
+      <span class="logo-text">EmotionEcho</span>
+    </div>
+    <span id="buddyLabel"></span>
+    <div class="trail-wrap" id="emotionTrail"></div>
+  </div>
+  <div class="header-right">
+    <div class="status-pill">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="statusText">Offline</span>
+    </div>
+    <button class="session-btn start" id="sessionBtn">Start Session</button>
+  </div>
+</header>
+
+<!-- ── Main call area ── -->
+<main class="call-area">
+
+  <!-- User camera -->
+  <div class="user-side">
+    <video id="videoEl" autoplay muted playsinline></video>
+    <div class="no-camera" id="noCameraMsg">
+      <div class="no-camera-icon">📷</div>
+      <span>Camera off</span>
+    </div>
+
+    <!-- Sensing toggles -->
+    <div class="sensing-controls" id="sensingControls" style="display:none">
+      <button class="sense-btn on" id="faceBtn">👁 Face</button>
+      <button class="sense-btn on" id="audioBtn">🎙 Audio</button>
+      <span class="sense-btn" id="intervalLabel" style="cursor:default">Every 10s</span>
+    </div>
+
+    <!-- Emotion pill -->
+    <div class="emotion-pill" id="emotionPill" style="display:none">
+      <span class="e-glyph" id="pillGlyph">😐</span>
+      <span class="e-label" id="pillLabel">neutral</span>
+      <span class="e-conf"  id="pillConf">—</span>
+    </div>
+
+    <!-- Latency -->
+    <div class="latency-badge" id="latencyBadge" style="display:none"></div>
+
+    <div class="user-label" id="userName">You</div>
+  </div>
+
+  <!-- Sam's avatar -->
+  <div class="sam-side">
+    <div class="avatar-wrap" id="avatarContainer"></div>
+    <div class="sam-label" id="samLabel">Sam</div>
+    <div class="sam-emotion-label" id="samEmotionLabel" style="display:none"></div>
+    <div class="sam-speaking" id="samSpeaking">
+      <div class="speak-bar"></div>
+      <div class="speak-bar"></div>
+      <div class="speak-bar"></div>
+    </div>
+  </div>
+
+  <!-- ── Floating chat panel ── -->
+  <div class="chat-panel" id="chatPanel">
+
+    <!-- Toggle bar -->
+    <div class="chat-toggle" id="chatToggle">
+      <div class="chat-toggle-left">
+        <span>💬</span>
+        <span>Conversation</span>
+        <div class="chat-unread" id="chatUnread">0</div>
+      </div>
+      <span class="chat-chevron">▲</span>
+    </div>
+
+    <!-- Emotion ribbon -->
+    <div class="emotion-ribbon" id="emotionRibbon"></div>
+
+    <!-- Messages -->
+    <div class="chat-messages" id="chatMessages">
+      <div class="typing-bubble" id="typingBubble">
+        <div class="typing-dot"></div>
+        <div class="typing-dot"></div>
+        <div class="typing-dot"></div>
+      </div>
+    </div>
+
+    <!-- Input -->
+    <div class="chat-input-row">
+      <input
+        class="chat-input"
+        id="chatInput"
+        type="text"
+        placeholder="Say something…"
+        autocomplete="off"
+        disabled
+      />
+      <button class="send-btn" id="sendBtn" disabled>↑</button>
+    </div>
+
+  </div>
+
+</main>
+
+<!-- Scripts -->
+<script src="js/config.js"></script>
+<script src="js/session.js"></script>
+<script src="js/avatar.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/emotion.js"></script>
+<script src="js/chat.js"></script>
+<script src="js/analytics.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>

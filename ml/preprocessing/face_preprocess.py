@@ -70,12 +70,12 @@ class FacePreprocessor:
         else:
             gray = image
         
-        # Detect faces
+        # Detect faces (slightly lenient for webcam lighting / angle)
         faces = self.face_cascade.detectMultiScale(
             gray,
             scaleFactor=1.1,
             minNeighbors=5,
-            minSize=(30, 30)
+            minSize=(60, 60)
         )
         
         if len(faces) == 0:
@@ -92,6 +92,17 @@ class FacePreprocessor:
         x2 = min(image.shape[1], x + w + padding)
         y2 = min(image.shape[0], y + h + padding)
         
+        return image[y1:y2, x1:x2]
+
+    def _center_square_crop(self, image: np.ndarray, ratio: float = 0.82) -> np.ndarray:
+        """When Haar misses (profile, harsh light), assume face near center — better than full frame."""
+        h, w = image.shape[:2]
+        side = max(1, int(min(h, w) * ratio))
+        cx, cy = w // 2, h // 2
+        x1 = max(0, cx - side // 2)
+        y1 = max(0, cy - side // 2)
+        x2 = min(w, x1 + side)
+        y2 = min(h, y1 + side)
         return image[y1:y2, x1:x2]
     
     def preprocess_image(self, image_path: str) -> Optional[torch.Tensor]:
@@ -112,8 +123,7 @@ class FacePreprocessor:
         # Detect and crop face
         face = self.detect_face(image)
         if face is None:
-            # Fallback: use full image
-            face = image
+            face = self._center_square_crop(image)
         
         # Convert to RGB/grayscale PIL Image
         if self.grayscale:
@@ -163,7 +173,7 @@ class FacePreprocessor:
         # Detect and crop face
         face = self.detect_face(image)
         if face is None:
-            face = image
+            face = self._center_square_crop(image)
         
         # Convert to RGB/grayscale PIL Image
         if self.grayscale:

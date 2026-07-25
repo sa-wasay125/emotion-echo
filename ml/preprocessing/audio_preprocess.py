@@ -38,24 +38,19 @@ class AudioPreprocessor:
         offset: float = 0.0,
         duration: Optional[float] = None
     ) -> Tuple[np.ndarray, int]:
-        """
-        Load audio file using librosa
-        
-        Args:
-            audio_path: Path to audio file
-            offset: Start position in seconds
-            duration: Duration to load (None = full file)
-            
-        Returns:
-            Tuple of (waveform, sample_rate)
-        """
-        audio, sr = librosa.load(
-            audio_path,
-            sr=None,  # Keep original sample rate
-            offset=offset,
-            duration=duration
-        )
-        return audio, sr
+        try:
+            audio, sr = librosa.load(
+                audio_path,
+                sr=self.target_sr,
+                offset=offset,
+                duration=duration,
+                mono=True,
+            )
+            return audio, sr
+        except Exception as e:
+            print(f"[AudioPreprocessor] load_audio failed: {e}")
+            silence = np.zeros(int(self.target_sr * (duration or 3.0)), dtype=np.float32)
+            return silence, self.target_sr
     
     def resample(
         self,
@@ -72,23 +67,24 @@ class AudioPreprocessor:
         Returns:
             Resampled waveform as torch tensor
         """
-        if orig_sr == self.target_sr:
-            if isinstance(waveform, np.ndarray):
-                return torch.from_numpy(waveform).float()
-            return waveform.float()
-        
-        # Convert to torch if needed
         if isinstance(waveform, np.ndarray):
             waveform = torch.from_numpy(waveform).float()
-        
-        # Lazy initialization of resampler
-        if self._resampler is None or self._resampler.orig_freq != orig_sr:
-            self._resampler = torchaudio.transforms.Resample(
-                orig_freq=orig_sr,
-                new_freq=self.target_sr
-            )
-        
-        return self._resampler(waveform)
+        else:
+            waveform = waveform.float()
+
+        if orig_sr == self.target_sr:
+            return waveform
+
+        try:
+            if self._resampler is None or self._resampler.orig_freq != orig_sr:
+                self._resampler = torchaudio.transforms.Resample(
+                    orig_freq=orig_sr,
+                    new_freq=self.target_sr
+                )
+            return self._resampler(waveform)
+        except Exception as e:
+            print(f"[AudioPreprocessor] resample failed: {e}")
+            return waveform
     
     def pad_or_trim(
         self,
