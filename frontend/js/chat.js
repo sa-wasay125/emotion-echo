@@ -128,8 +128,8 @@ const chatService = (() => {
       appendMessage('assistant', reply, timestamp());
       messageCount++;
 
-      // Notify app.js so Sam "speaks" and the unread badge updates.
-      if (typeof window.onSamReply === 'function') window.onSamReply();
+      // Notify app.js so Sam "speaks" (voice + lip-sync) and unread updates.
+      if (typeof window.onSamReply === 'function') window.onSamReply(reply);
 
       if (data.emotion_context) {
         updateRibbon(data.emotion_context.current, data.emotion_context.trend);
@@ -137,11 +137,9 @@ const chatService = (() => {
       if (data.feeling_better) {
         const buddyName = localStorage.getItem('ee_avatar_name') || 'Echo';
         setTimeout(() => {
-          appendMessage('assistant',
-            `Hey, you seem like you're doing a bit better now 😊 I'm glad. Don't forget — ${buddyName} is always right here whenever you need to talk.`,
-            timestamp()
-          );
-          if (typeof window.onSamReply === 'function') window.onSamReply();
+          const betterMsg = `Hey, you seem like you're doing a bit better now 😊 I'm glad. Don't forget — ${buddyName} is always right here whenever you need to talk.`;
+          appendMessage('assistant', betterMsg, timestamp());
+          if (typeof window.onSamReply === 'function') window.onSamReply(betterMsg);
         }, 2000);
       }
 

@@ -54,20 +54,57 @@ window.incrementUnread = () => {
   chatUnread.classList.add('visible');
 };
 
-// Auto-open chat when Sam replies
-window.onSamReply = () => {
-  if (!chatOpen) {
-    window.incrementUnread();
-    // pulse Sam's avatar
-    Avatar.startTalking();
-    const speaking = document.getElementById('samSpeaking');
-    if (speaking) speaking.classList.add('visible');
-    setTimeout(() => {
-      Avatar.stopTalking();
-      if (speaking) speaking.classList.remove('visible');
-    }, 3000);
+// ── Sam speaking (voice + avatar lip-sync) ──
+const samSpeaking = document.getElementById('samSpeaking');
+function samTalkStart() {
+  Avatar.startTalking();
+  if (samSpeaking) samSpeaking.classList.add('visible');
+}
+function samTalkStop() {
+  Avatar.stopTalking();
+  if (samSpeaking) samSpeaking.classList.remove('visible');
+}
+
+/** Speak a line as Sam; lip-syncs to audio, or falls back to a timed pulse. */
+function speakAsSam(text) {
+  const willSpeak =
+    typeof voice !== 'undefined' &&
+    voice.speak(text, { onStart: samTalkStart, onEnd: samTalkStop });
+
+  if (!willSpeak) {
+    // Muted or TTS unavailable — pulse the mouth for a believable beat.
+    samTalkStart();
+    const ms = Math.min(4000, 1200 + (text ? String(text).length * 22 : 1800));
+    setTimeout(samTalkStop, ms);
   }
+}
+
+// Sam replied: bump unread if the panel is closed, and speak it aloud.
+window.onSamReply = (text) => {
+  if (!chatOpen) window.incrementUnread();
+  speakAsSam(text || '');
 };
+
+// ── Voice mute toggle ──
+const voiceBtn = document.getElementById('voiceBtn');
+function renderVoiceBtn() {
+  if (!voiceBtn) return;
+  const vOk = typeof voice !== 'undefined' && voice.supported;
+  const on  = vOk && voice.enabled;
+  voiceBtn.textContent = on ? '🔊' : '🔇';
+  voiceBtn.classList.toggle('on', on);
+  voiceBtn.disabled = !vOk;
+  voiceBtn.title = !vOk
+    ? 'Voice not supported in this browser'
+    : on ? 'Sam speaks replies aloud — click to mute'
+         : 'Sam is muted — click to unmute';
+}
+if (voiceBtn) voiceBtn.addEventListener('click', () => {
+  if (typeof voice === 'undefined' || !voice.supported) return;
+  voice.toggle();
+  renderVoiceBtn();
+});
+renderVoiceBtn();
 
 // ── Sense buttons ──
 const faceBtn  = document.getElementById('faceBtn');
@@ -132,10 +169,11 @@ async function startSession() {
   if (input) input.disabled = false;
   if (send)  send.disabled  = false;
 
-  // Greeting message
+  // Greeting message + spoken hello
   chatService.appendSystem(
     `${_buddyEmoji} ${_buddyName} is online — hey ${_userName}, talk to me whenever.`
   );
+  speakAsSam(`Hey ${_userName}, I'm ${_buddyName}. I'm right here — talk to me whenever.`);
 
   // Open chat panel
   setTimeout(() => {
@@ -174,6 +212,10 @@ function endSession() {
   const send  = document.getElementById('sendBtn');
   if (input) input.disabled = true;
   if (send)  send.disabled  = true;
+
+  // Stop any in-flight speech + mouth animation
+  if (typeof voice !== 'undefined') voice.cancel();
+  samTalkStop();
 
   // Farewell
   const buddyName = _buddyName;

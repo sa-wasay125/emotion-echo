@@ -368,6 +368,24 @@
       background: rgba(91,168,91,0.08);
     }
 
+    /* ── Voice mute toggle ── */
+    .voice-btn {
+      width: 34px; height: 30px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.95rem; line-height: 1;
+      border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05);
+      color: var(--text-secondary);
+      cursor: pointer; transition: all 0.2s;
+    }
+    .voice-btn:hover:not(:disabled) { border-color: rgba(201,169,110,0.4); }
+    .voice-btn.on {
+      border-color: var(--accent);
+      background: rgba(201,169,110,0.1);
+    }
+    .voice-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
     /* ── Emotion trail (moved to header) ── */
     .trail-wrap {
       display: flex; gap: 4px; align-items: center;
@@ -420,6 +438,7 @@
     <div class="trail-wrap" id="emotionTrail"></div>
   </div>
   <div class="header-right">
+    <button class="voice-btn on" id="voiceBtn" title="Sam speaks replies aloud — click to mute">🔊</button>
     <div class="status-pill">
       <div class="status-dot" id="statusDot"></div>
       <span id="statusText">Offline</span>
@@ -517,6 +536,7 @@
 <script src="js/config.js"></script>
 <script src="js/session.js"></script>
 <script src="js/avatar.js"></script>
+<script src="js/voice.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/emotion.js"></script>
 <script src="js/chat.js"></script>
