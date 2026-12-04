@@ -244,8 +244,8 @@ window.onEmotionUpdate = (emotion, confidence, latencyMs) => {
     lb.textContent = latencyMs + 'ms';
   }
 
-  // Update avatar expression
-  Avatar.setEmotion(emotion);
+  // Update avatar expression (intensity scales with confidence)
+  Avatar.setEmotion(emotion, confidence);
 
   // Update Sam's emotion label
   const sel = document.getElementById('samEmotionLabel');

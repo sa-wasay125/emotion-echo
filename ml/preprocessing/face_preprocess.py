@@ -18,17 +18,26 @@ class FacePreprocessor:
         self,
         target_size: Tuple[int, int] = (224, 224),
         grayscale: bool = False,
-        use_face_detection: bool = True
+        use_face_detection: bool = True,
+        match_fer_grayscale: bool = True
     ):
         """
         Args:
             target_size: Output image dimensions (H, W)
             grayscale: Convert to grayscale (for FER2013 compatibility)
             use_face_detection: Use OpenCV face detector
+            match_fer_grayscale: In the 3-channel path, convert the face to
+                grayscale and replicate across the 3 channels. The face model
+                was trained on FER2013 (grayscale content, R=G=B), so feeding
+                full-colour webcam faces is an out-of-distribution mismatch
+                that hurts accuracy. This makes inference match the training
+                domain. It is a no-op on the already-grayscale FER2013 images
+                used for training, so no retraining is needed.
         """
         self.target_size = target_size
         self.grayscale = grayscale
         self.use_face_detection = use_face_detection
+        self.match_fer_grayscale = match_fer_grayscale
         
         # Load Haar Cascade for face detection
         if use_face_detection:
@@ -70,29 +79,63 @@ class FacePreprocessor:
         else:
             gray = image
         
-        # Detect faces (slightly lenient for webcam lighting / angle)
+        # Two-pass detection: strict first, then relaxed for webcam
+        # lighting / off-angle faces before we give up and fall back.
         faces = self.face_cascade.detectMultiScale(
-            gray,
-            scaleFactor=1.1,
-            minNeighbors=5,
-            minSize=(60, 60)
+            gray, scaleFactor=1.1, minNeighbors=5, minSize=(60, 60)
         )
-        
+        if len(faces) == 0:
+            faces = self.face_cascade.detectMultiScale(
+                gray, scaleFactor=1.05, minNeighbors=3, minSize=(48, 48)
+            )
         if len(faces) == 0:
             return None
-        
+
         # Get largest face
         largest_face = max(faces, key=lambda f: f[2] * f[3])
         x, y, w, h = largest_face
-        
-        # Add padding (10%)
-        padding = int(0.1 * max(w, h))
+
+        # Light padding (8%); FER2013 faces are tightly framed.
+        padding = int(0.08 * max(w, h))
         x1 = max(0, x - padding)
         y1 = max(0, y - padding)
         x2 = min(image.shape[1], x + w + padding)
         y2 = min(image.shape[0], y + h + padding)
-        
+
         return image[y1:y2, x1:x2]
+
+    def _center_square(self, image: np.ndarray) -> np.ndarray:
+        """Crop the longer side to make the region square (FER2013 is square),
+        so the final Resize does not distort the face's aspect ratio."""
+        if image is None or image.size == 0:
+            return image
+        h, w = image.shape[:2]
+        if h == w:
+            return image
+        side = min(h, w)
+        y1 = (h - side) // 2
+        x1 = (w - side) // 2
+        return image[y1:y1 + side, x1:x1 + side]
+
+    def _face_to_pil(self, face: np.ndarray) -> Image.Image:
+        """Square-crop, match the training colour domain, return a PIL image."""
+        face = self._center_square(face)
+
+        if self.grayscale:
+            if face.ndim == 3:
+                face = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY)
+            return Image.fromarray(face).convert('L')
+
+        # 3-channel path
+        if self.match_fer_grayscale:
+            # Match FER2013 grayscale training domain: gray -> 3 channels.
+            gray = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY) if face.ndim == 3 else face
+            rgb = cv2.cvtColor(gray, cv2.COLOR_GRAY2RGB)
+        elif face.ndim == 3:
+            rgb = cv2.cvtColor(face, cv2.COLOR_BGR2RGB)
+        else:
+            rgb = cv2.cvtColor(face, cv2.COLOR_GRAY2RGB)
+        return Image.fromarray(rgb)
 
     def _center_square_crop(self, image: np.ndarray, ratio: float = 0.82) -> np.ndarray:
         """When Haar misses (profile, harsh light), assume face near center — better than full frame."""
@@ -124,21 +167,13 @@ class FacePreprocessor:
         face = self.detect_face(image)
         if face is None:
             face = self._center_square_crop(image)
-        
-        # Convert to RGB/grayscale PIL Image
-        if self.grayscale:
-            if len(face.shape) == 3:
-                face = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY)
-            pil_image = Image.fromarray(face).convert('L')
-        else:
-            face_rgb = cv2.cvtColor(face, cv2.COLOR_BGR2RGB)
-            pil_image = Image.fromarray(face_rgb)
-        
-        # Apply transforms
+
+        # Match training colour domain + square, then transform
+        pil_image = self._face_to_pil(face)
         tensor = self.transform(pil_image)
-        
+
         return tensor
-    
+
     def preprocess_batch(self, image_paths: list) -> torch.Tensor:
         """
         Process multiple images into a batch
@@ -174,19 +209,11 @@ class FacePreprocessor:
         face = self.detect_face(image)
         if face is None:
             face = self._center_square_crop(image)
-        
-        # Convert to RGB/grayscale PIL Image
-        if self.grayscale:
-            if len(face.shape) == 3:
-                face = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY)
-            pil_image = Image.fromarray(face).convert('L')
-        else:
-            face_rgb = cv2.cvtColor(face, cv2.COLOR_BGR2RGB)
-            pil_image = Image.fromarray(face_rgb)
-        
-        # Apply transforms
+
+        # Match training colour domain + square, then transform
+        pil_image = self._face_to_pil(face)
         tensor = self.transform(pil_image)
-        
+
         return tensor
 
 
