@@ -113,8 +113,8 @@ class FusionEmotionPredictor:
             if audio_path:
                 audio_wave = self.audio_preprocessor.preprocess_audio(audio_path, augment=False)
                 if audio_wave is None:
-                    logger.warning(
-                        "Fusion: audio file present but preprocessing failed (empty/invalid WAV?): {}",
+                    logger.debug(
+                        "Fusion: audio skipped (silent / no speech) — using face only: {}",
                         audio_path,
                     )
                 if audio_wave is not None:

@@ -17,18 +17,32 @@ class AudioPreprocessor:
         self,
         target_sr: int = 16000,
         duration: Optional[float] = None,
-        use_augmentation: bool = False
+        use_augmentation: bool = False,
+        skip_silence: bool = True,
+        silence_rms: float = 0.006
     ):
         """
         Args:
             target_sr: Target sampling rate (16kHz for Wav2Vec2)
             duration: Fixed duration in seconds (None = variable length)
             use_augmentation: Apply data augmentation during training
+            skip_silence: Return None for near-silent / no-speech clips instead
+                of classifying amplified mic noise. The webcam records a fixed
+                clip every interval whether or not the user speaks; peak
+                normalization turns ambient silence into full-scale noise that
+                the model (trained only on clean RAVDESS speech) classifies as
+                a confident, wrong emotion — which then pollutes the fusion.
+                Skipping lets the fusion fall back to face-only on silence.
+            silence_rms: RMS threshold (on the [-1,1] waveform) below which a
+                clip is treated as silence. ~0.006 ≈ -44 dBFS, well under
+                normal speech (~0.03–0.1) and above quiet-room ambience.
         """
         self.target_sr = target_sr
         self.duration = duration
         self.use_augmentation = use_augmentation
-        
+        self.skip_silence = skip_silence
+        self.silence_rms = silence_rms
+
         # Torchaudio resampler (lazy initialization)
         self._resampler = None
     
@@ -143,20 +157,37 @@ class AudioPreprocessor:
         self,
         audio_path: str,
         augment: bool = False
-    ) -> torch.Tensor:
+    ) -> Optional[torch.Tensor]:
         """
         Full preprocessing pipeline: load -> resample -> normalize
-        
+
         Args:
             audio_path: Path to audio file
             augment: Apply augmentation
-            
+
         Returns:
-            Preprocessed waveform tensor (1, T)
+            Preprocessed waveform tensor (1, T), or None if the clip is
+            silent / no-speech (see skip_silence in __init__).
         """
         # Load audio
         waveform, sr = self.load_audio(audio_path, duration=self.duration)
-        
+
+        # Remove DC offset: benign on clean RAVDESS (mean ≈ 0), but real mic
+        # clips can carry a bias that skews peak normalization below.
+        if isinstance(waveform, np.ndarray) and waveform.size:
+            waveform = waveform - float(np.mean(waveform))
+
+        # Silence / no-speech gate. A load failure returns zeros (rms 0) and a
+        # quiet ambient clip has rms well below speech, so both are skipped
+        # rather than peak-normalized into full-scale noise the model would
+        # misclassify. Measured on the raw [-1,1] waveform, before normalize.
+        if self.skip_silence:
+            rms = float(np.sqrt(np.mean(np.square(waveform)))) if (
+                isinstance(waveform, np.ndarray) and waveform.size
+            ) else 0.0
+            if rms < self.silence_rms:
+                return None
+
         # Resample
         waveform = self.resample(waveform, sr)
         
@@ -229,8 +260,13 @@ class AudioPreprocessor:
         waveforms = []
         for path in audio_paths:
             waveform = self.preprocess_audio(path, augment=augment)
+            if waveform is None:
+                continue  # skipped as silence
             waveforms.append(waveform)
-        
+
+        if not waveforms:
+            raise ValueError("No valid (non-silent) audio in batch")
+
         # Stack into batch (handle variable lengths if needed)
         if self.duration is not None:
             return torch.stack([w.squeeze(0) for w in waveforms])
