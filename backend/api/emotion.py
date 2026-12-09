@@ -119,6 +119,10 @@ async def realtime_emotion(
         if result.get("audio_emotion") is not None:
             out["audio_emotion"] = result["audio_emotion"]
 
+        # Day 10 — one-shot: sensors show recovery after a low point.
+        # Only reached from scans when the user hasn't said it in chat first.
+        out["feeling_better"] = bool(sess and sess.check_feeling_better())
+
         return JSONResponse(content=out)
 
     except Exception as e:

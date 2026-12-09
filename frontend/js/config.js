@@ -13,6 +13,7 @@ const CONFIG = {
     emotionDetect:  '/emotion/detect',
     emotionRealtime:'/emotion/realtime',
     chatMessage:    '/chat/message',
+    chatWrapup:     '/chat/wrapup',
   },
 
   /** Default detection interval (ms) */

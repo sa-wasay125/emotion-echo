@@ -134,13 +134,10 @@ const chatService = (() => {
       if (data.emotion_context) {
         updateRibbon(data.emotion_context.current, data.emotion_context.trend);
       }
-      if (data.feeling_better) {
-        const buddyName = localStorage.getItem('ee_avatar_name') || 'Echo';
-        setTimeout(() => {
-          const betterMsg = `Hey, you seem like you're doing a bit better now 😊 I'm glad. Don't forget — ${buddyName} is always right here whenever you need to talk.`;
-          appendMessage('assistant', betterMsg, timestamp());
-          if (typeof window.onSamReply === 'function') window.onSamReply(betterMsg);
-        }, 2000);
+      // Day 10 — Sam's reply already acknowledges the milestone (backend prompt);
+      // app.js offers the wrap-up / keep-talking choice.
+      if (data.feeling_better && typeof window.onFeelingBetter === 'function') {
+        window.onFeelingBetter('chat');
       }
 
       onMessageReceived({ sent: text, reply, emotionContext: data.emotion_context });
@@ -160,5 +157,27 @@ const chatService = (() => {
     disable() { if (input) input.disabled = true; if (sendBtn) sendBtn.disabled = true; },
 
     appendSystem(text) { appendMessage('system', text); },
+    appendAssistant(text) { appendMessage('assistant', text, timestamp()); messageCount++; },
+
+    /** Inline choice chips under the latest message. options: [{label, primary, onPick}] */
+    appendChoices(options) {
+      const wrap = document.createElement('div');
+      wrap.className = 'msg system choice-row';
+      options.forEach(opt => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'choice-chip' + (opt.primary ? ' primary' : '');
+        b.textContent = opt.label;
+        b.addEventListener('click', () => {
+          wrap.remove();
+          opt.onPick && opt.onPick();
+        });
+        wrap.appendChild(b);
+      });
+      if (typing && typing.parentNode === container) container.insertBefore(wrap, typing);
+      else container.appendChild(wrap);
+      scrollToBottom();
+      return wrap;
+    },
   };
 })();

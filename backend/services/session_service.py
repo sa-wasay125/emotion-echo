@@ -1,11 +1,12 @@
 """
 Session Service — EmotionEcho
-Manages per-session state: emotion history, conversation history, trend analysis.
+Manages per-session state: emotion history, conversation history, trend analysis,
+the one-shot "feeling better" milestone (Day 10) and the end-of-session summary.
 """
 
 import time
+from collections import Counter, deque
 from typing import Optional
-from collections import deque
 
 # Valence scores for trend calculation (higher = more positive)
 EMOTION_VALENCE = {
@@ -18,22 +19,39 @@ EMOTION_VALENCE = {
     "sad":       -0.8,
 }
 
-EMOTION_HISTORY_LIMIT = 10   # max readings stored per session
+POSITIVE_EMOTIONS = {"happy", "neutral", "surprised"}
+NEGATIVE_EMOTIONS = {"sad", "angry", "fearful", "disgust", "disgusted"}
+
+EMOTION_HISTORY_LIMIT = 10   # max readings in the rolling window (trend / smoothing)
 TREND_WINDOW = 5             # last N readings used for trend
 SMOOTH_WINDOW = 5            # confidence-weighted mode over last N scans → stable label for UI + agent
 SESSION_TTL_SECONDS = 3600   # sessions expire after 1 hour of inactivity
+READING_LOG_LIMIT = 720      # full-session log for the wrap-up summary (~2h at 10s scans)
+RECOVERY_READINGS = 3        # consecutive non-negative readings after a low point = recovered
 
 
 class Session:
     def __init__(self, session_id: str):
         self.session_id = session_id
+        self.created_at: float = time.time()
         self.emotion_history: deque = deque(maxlen=EMOTION_HISTORY_LIMIT)
+        self.reading_log: deque = deque(maxlen=READING_LOG_LIMIT)
         self.smoothed_emotion: str = "neutral"
         self.smoothed_confidence: float = 0.0
         self.last_emotion: Optional[str] = None
         self.last_updated: float = time.time()
         self.conversation_history: list = []
 
+        # Day 10 — feeling-better milestone.
+        # had_low is sticky: once we've seen a genuine low point it survives the
+        # rolling-window cap, so recovery is always measured against it.
+        self.had_low: bool = False
+        self.low_source: Optional[str] = None          # 'sensors' | 'words'
+        self.readings_since_low: int = 0
+        self.feeling_better_fired: bool = False
+        self.feeling_better_at: Optional[float] = None
+
+    # ── Emotion readings ──────────────────────────────────────────────
     def _smoothed_label(self) -> str:
         """Weighted vote over recent raw readings — reduces face/audio single-frame noise."""
         recent = list(self.emotion_history)[-SMOOTH_WINDOW:]
@@ -52,21 +70,48 @@ class Session:
         if confidence < 0.55:
             return
 
-        self.emotion_history.append({
+        reading = {
             "emotion": emotion,
             "confidence": confidence,
             "timestamp": time.time(),
-        })
+        }
+        self.emotion_history.append(reading)
+        self.reading_log.append(reading)
         self.last_emotion = emotion
         self.last_updated = time.time()
 
         # Smooth: majority vote over last 3 readings
         recent = list(self.emotion_history)[-3:]
-        from collections import Counter
         counts = Counter(e["emotion"] for e in recent)
         self.smoothed_emotion = counts.most_common(1)[0][0]
         avg_conf = sum(e["confidence"] for e in recent) / len(recent)
         self.smoothed_confidence = avg_conf
+
+        # Low-point tracking: 2 of the last 3 readings negative (current one included)
+        # = a real dip, not a single misread frame. A positive reading right after
+        # the dip counts toward recovery, not as more of the dip.
+        neg_recent = sum(1 for e in recent if e["emotion"] in NEGATIVE_EMOTIONS)
+        if emotion in NEGATIVE_EMOTIONS and neg_recent >= 2:
+            self.mark_low("sensors")
+        elif self.had_low:
+            if emotion in NEGATIVE_EMOTIONS:
+                self.readings_since_low = 0
+            else:
+                self.readings_since_low += 1
+
+    def mark_low(self, source: str):
+        """Record a low point (from sensors or the user's own words)."""
+        if not self.had_low:
+            self.low_source = source
+        self.had_low = True
+        self.readings_since_low = 0
+
+    def sensors_recovered(self) -> bool:
+        """Last RECOVERY_READINGS readings all non-negative, and all came after the low."""
+        if not self.had_low or self.readings_since_low < RECOVERY_READINGS:
+            return False
+        last = [e["emotion"] for e in list(self.emotion_history)[-RECOVERY_READINGS:]]
+        return len(last) == RECOVERY_READINGS and all(e in POSITIVE_EMOTIONS for e in last)
 
     def get_previous_emotion(self) -> Optional[str]:
         """Return the second-to-last emotion, if available."""
@@ -104,6 +149,7 @@ class Session:
         else:
             return "stable"
 
+    # ── Conversation ──────────────────────────────────────────────────
     def add_message(self, role: str, content: str):
         """Append a message to conversation history."""
         self.conversation_history.append({
@@ -111,9 +157,67 @@ class Session:
             "content": content,
             "timestamp": time.time(),
         })
+        self.last_updated = time.time()
 
     def is_expired(self) -> bool:
         return (time.time() - self.last_updated) > SESSION_TTL_SECONDS
+
+    # ── Feeling-better milestone ──────────────────────────────────────
+    def check_feeling_better(self, words_say_better: bool = False) -> bool:
+        """
+        One-shot: returns True the first time the user has recovered from a
+        low point (sensors back to non-negative, or they say so themselves).
+        Every later call returns False so the milestone is acknowledged once.
+        """
+        if self.feeling_better_fired or not self.had_low:
+            return False
+        if self.sensors_recovered() or words_say_better:
+            self.feeling_better_fired = True
+            self.feeling_better_at = time.time()
+            return True
+        return False
+
+    # ── Wrap-up summary ───────────────────────────────────────────────
+    def _mood_of(self, readings: list) -> Optional[str]:
+        if not readings:
+            return None
+        scores: dict[str, float] = {}
+        for e in readings:
+            scores[e["emotion"]] = scores.get(e["emotion"], 0.0) + float(e.get("confidence") or 1.0)
+        return max(scores, key=scores.get)
+
+    def summary(self) -> dict:
+        log = list(self.reading_log)
+        counts = Counter(e["emotion"] for e in log)
+        start_mood = self._mood_of(log[:3])
+        end_mood = self._mood_of(log[-3:])
+
+        def avg_valence(rs):
+            return sum(EMOTION_VALENCE.get(e["emotion"], 0.0) for e in rs) / len(rs) if rs else 0.0
+
+        third = max(1, len(log) // 3)
+        shift = round(avg_valence(log[-third:]) - avg_valence(log[:third]), 3) if len(log) >= 2 else 0.0
+        if self.feeling_better_fired or shift > 0.15:
+            journey = "improved"
+        elif shift < -0.15:
+            journey = "dipped"
+        else:
+            journey = "steady"
+
+        user_msgs = sum(1 for m in self.conversation_history if m["role"] == "user")
+        return {
+            "duration_s": int(time.time() - self.created_at),
+            "scans": len(log),
+            "messages": user_msgs,
+            "emotion_counts": dict(counts),
+            "dominant": counts.most_common(1)[0][0] if counts else None,
+            "start_mood": start_mood,
+            "end_mood": end_mood,
+            "valence_shift": shift,
+            "journey": journey,
+            "had_low": self.had_low,
+            "feeling_better": self.feeling_better_fired,
+        }
 
 
 class SessionService:
@@ -144,27 +248,6 @@ class SessionService:
         if not session:
             return "stable"
         return session.get_emotion_trend()
-
-    def is_feeling_better(self, session_id: str) -> bool:
-        """
-        Returns True if the user has shown 3+ consecutive positive emotions
-        (happy or neutral) after a period of negative ones.
-        """
-        session = self.get(session_id)
-        if not session:
-            return False
-        history = list(session.emotion_history)
-        if len(history) < 4:
-            return False
-        # Check last 3 are positive
-        positive = {'happy', 'neutral', 'surprised'}
-        last_three = [e['emotion'] for e in history[-3:]]
-        if not all(e in positive for e in last_three):
-            return False
-        # Check there was negativity before
-        earlier = [e['emotion'] for e in history[:-3]]
-        negative = {'sad', 'angry', 'fearful', 'disgusted', 'disgust'}
-        return any(e in negative for e in earlier)
 
     def delete(self, session_id: str):
         self._sessions.pop(session_id, None)

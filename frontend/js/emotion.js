@@ -332,6 +332,11 @@ const emotionService = (() => {
         window.onEmotionUpdate(emotion, confidence, latencyMs);
       }
 
+      // Day 10 — sensors show recovery after a low point (fires once per session)
+      if (data.feeling_better && typeof window.onFeelingBetter === 'function') {
+        window.onFeelingBetter('sensors');
+      }
+
     } catch (err) {
       onError(err.message || 'Detection error');
     }

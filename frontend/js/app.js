@@ -25,6 +25,8 @@ Avatar.init('avatarContainer');
 
 // ── Session state ──
 let sessionActive = false;
+let sessionEnding = false;
+let feelingBetterOffered = false;
 
 // ── Chat panel toggle ──
 const chatPanel  = document.getElementById('chatPanel');
@@ -122,6 +124,7 @@ if (audioBtn) audioBtn.addEventListener('click', () => {
 // ── Session button ──
 const sessionBtn = document.getElementById('sessionBtn');
 sessionBtn.addEventListener('click', () => {
+  if (sessionEnding) return;
   if (!sessionActive) startSession();
   else endSession();
 });
@@ -136,7 +139,9 @@ function setStatus(label, active) {
 
 // ── Start session ──
 async function startSession() {
+  closeWrapup();
   sessionActive = true;
+  feelingBetterOffered = false;
   session.reset();
   setStatus('Sensing…', true);
 
@@ -183,7 +188,9 @@ async function startSession() {
 }
 
 // ── End session ──
-function endSession() {
+async function endSession() {
+  if (sessionEnding) return;
+  sessionEnding = true;
   sessionActive = false;
   setStatus('Offline', false);
 
@@ -217,13 +224,185 @@ function endSession() {
   if (typeof voice !== 'undefined') voice.cancel();
   samTalkStop();
 
-  // Farewell
-  const buddyName = _buddyName;
-  chatService.appendSystem(
-    `Session ended. ${buddyName} will be here next time too 👋`
-  );
-
   Avatar.setEmotion('neutral');
+
+  try {
+    await showWrapup(session.id);
+  } finally {
+    sessionEnding = false;
+  }
+}
+
+// ── Day 10: feeling-better milestone ──
+// Fired once per session, from chat (Sam's reply already acknowledged it) or
+// from sensors (Sam says it here). Either way the user picks what happens next.
+window.onFeelingBetter = (source) => {
+  if (!sessionActive || feelingBetterOffered) return;
+  feelingBetterOffered = true;
+
+  Avatar.setEmotion('happy', 0.85);
+
+  if (source === 'sensors') {
+    const line = `Hey ${_userName}, you seem a bit lighter than earlier — really glad to see that. Want to keep talking, or wrap up for now?`;
+    chatService.appendAssistant(line);
+    window.onSamReply(line);
+  }
+
+  setTimeout(() => {
+    if (!sessionActive) return;
+    chatService.appendChoices([
+      { label: "I'm good — wrap up", primary: true, onPick: () => endSession() },
+      { label: 'Keep talking', onPick: () => {
+          const input = document.getElementById('chatInput');
+          if (input) input.focus();
+        } },
+    ]);
+    if (!chatOpen) { chatOpen = true; chatPanel.classList.add('open'); }
+  }, 500);
+};
+
+// ── Day 10: session wrap-up card ──
+const wrapupEl = document.getElementById('wrapupOverlay');
+const JOURNEY_COPY = {
+  improved: 'You came out lighter than you went in',
+  steady:   'A steady session',
+  dipped:   'A tough one — thanks for sticking with it',
+};
+
+function fmtDuration(secs) {
+  const m = Math.floor(secs / 60), s = secs % 60;
+  return m ? `${m}m ${s.toString().padStart(2, '0')}s` : `${s}s`;
+}
+
+function closeWrapup() {
+  if (!wrapupEl) return;
+  wrapupEl.classList.remove('open');
+  wrapupEl.setAttribute('aria-hidden', 'true');
+}
+
+function saveSessionHistory(entry) {
+  try {
+    const KEY = 'ee_session_history';
+    const list = JSON.parse(localStorage.getItem(KEY) || '[]');
+    list.push(entry);
+    localStorage.setItem(KEY, JSON.stringify(list.slice(-30)));
+  } catch { /* storage full / blocked — the card still shows */ }
+}
+
+function renderWrapup(summary, note) {
+  const G = CONFIG.EMOTION_GLYPHS;
+  const start = summary.start_mood, end = summary.end_mood;
+
+  document.getElementById('wuStartGlyph').textContent = start ? (G[start] || '😐') : '—';
+  document.getElementById('wuStartLabel').textContent = start || 'no read';
+  document.getElementById('wuEndGlyph').textContent   = end ? (G[end] || '😐') : '—';
+  document.getElementById('wuEndLabel').textContent   = end || 'no read';
+  // No mood reads (camera off / blocked) — the arc would be two empty slots.
+  document.getElementById('wuArc').style.display = (start || end) ? '' : 'none';
+
+  const tag = document.getElementById('wuJourney');
+  tag.textContent = JOURNEY_COPY[summary.journey] || JOURNEY_COPY.steady;
+  tag.className = 'wu-journey ' + (summary.journey || 'steady');
+
+  document.getElementById('wuDuration').textContent = fmtDuration(summary.duration_s || 0);
+  document.getElementById('wuMessages').textContent = summary.messages ?? 0;
+  document.getElementById('wuScans').textContent    = summary.scans ?? 0;
+
+  // Emotion mix: one stacked bar + legend
+  const counts = summary.emotion_counts || {};
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const bar = document.getElementById('wuMixBar');
+  const legend = document.getElementById('wuMixLegend');
+  const mixWrap = document.getElementById('wuMix');
+  bar.innerHTML = ''; legend.innerHTML = '';
+  mixWrap.style.display = total ? '' : 'none';
+  CONFIG.EMOTIONS
+    .filter(e => counts[e])
+    .sort((a, b) => counts[b] - counts[a])
+    .forEach(e => {
+      const pct = (counts[e] / total) * 100;
+      const seg = document.createElement('span');
+      seg.className = 'wu-seg ' + (CONFIG.FILL_CLASS[e] || '');
+      seg.style.width = pct + '%';
+      seg.title = `${e} · ${Math.round(pct)}%`;
+      bar.appendChild(seg);
+      const li = document.createElement('span');
+      li.className = 'wu-legend-item';
+      li.innerHTML = `<i class="${CONFIG.FILL_CLASS[e] || ''}"></i>${e} <b>${Math.round(pct)}%</b>`;
+      legend.appendChild(li);
+    });
+
+  const noteEl = document.getElementById('wuNote');
+  noteEl.textContent = note;
+  noteEl.classList.remove('loading');
+}
+
+async function showWrapup(sessionId) {
+  const farewell = () => chatService.appendSystem(`Session ended. ${_buddyName} will be here next time too 👋`);
+  if (!wrapupEl) { farewell(); return; }
+
+  // Open immediately in a loading state; Sam's note can take a second or two.
+  document.getElementById('wuBuddy').textContent = `${_buddyEmoji} ${_buddyName}`;
+  document.getElementById('wuDate').textContent =
+    new Date().toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  const noteEl = document.getElementById('wuNote');
+  noteEl.textContent = `${_buddyName} is putting together a few words…`;
+  noteEl.classList.add('loading');
+  wrapupEl.classList.add('open');
+  wrapupEl.setAttribute('aria-hidden', 'false');
+
+  let data = null;
+  try {
+    const resp = await fetch(CONFIG.API_BASE + CONFIG.ENDPOINTS.chatWrapup, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionId,
+        buddy_name: _buddyName,
+        user_name:  _userName,
+      }),
+    });
+    if (resp.ok) data = await resp.json();
+  } catch { /* backend down — fall through */ }
+
+  const summary = data && data.summary;
+  // Nothing happened this session (no scans, no messages) — skip the card.
+  if (!summary || (!summary.scans && !summary.messages)) {
+    closeWrapup();
+    farewell();
+    return;
+  }
+
+  const note = data.closing_note || `Take care, ${_userName}. I'm here whenever you need me.`;
+  renderWrapup(summary, note);
+  if (summary.end_mood) Avatar.setEmotion(summary.end_mood, 0.6);
+  speakAsSam(note);
+  chatService.appendSystem(`Session ended · ${fmtDuration(summary.duration_s || 0)} · ${_buddyName} will be here next time too 👋`);
+
+  saveSessionHistory({
+    id: sessionId,
+    ended_at: new Date().toISOString(),
+    buddy: _buddyName,
+    ...summary,
+    closing_note: note,
+  });
+}
+
+if (wrapupEl) {
+  document.getElementById('wuClose').addEventListener('click', () => {
+    closeWrapup();
+    if (typeof voice !== 'undefined') voice.cancel();
+    samTalkStop();
+  });
+  document.getElementById('wuNew').addEventListener('click', () => {
+    if (typeof voice !== 'undefined') voice.cancel();
+    samTalkStop();
+    startSession();
+  });
+  wrapupEl.addEventListener('click', e => { if (e.target === wrapupEl) document.getElementById('wuClose').click(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && wrapupEl.classList.contains('open')) document.getElementById('wuClose').click();
+  });
 }
 
 // ── Update emotion display ──

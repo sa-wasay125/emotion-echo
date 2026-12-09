@@ -114,6 +114,60 @@ def _lexical_affect_hint(text: str) -> str:
     return "Themes to honor in your reply (from their words): " + "; ".join(uniq)
 
 
+_DISTRESS_TAGS = (
+    "self-harm", "low mood", "anxiety", "sadness", "distress", "anger", "fear",
+)
+
+
+def words_signal_low(text: str) -> bool:
+    """True when the user's own words show distress (sticky low point for Day 10)."""
+    hint = _lexical_affect_hint(text)
+    return bool(hint) and any(tag in hint for tag in _DISTRESS_TAGS)
+
+
+_BETTER_PHRASES = (
+    "feel better", "feeling better", "feel a bit better", "feeling a bit better",
+    "feel a lot better", "feeling a lot better", "feel much better", "feeling much better",
+    "i'm better", "im better", "i am better", "doing better", "i'm good now", "im good now",
+    "i'm okay now", "im okay now", "i'm ok now", "im ok now", "that helped", "this helped",
+    "you helped", "feel lighter", "feeling lighter", "calmer now", "feel calmer", "feeling calmer",
+)
+_NEGATED_BETTER = ("not feeling better", "don't feel better", "dont feel better",
+                   "not feel better", "not better", "not any better", "no better")
+
+
+def words_say_better(text: str) -> bool:
+    """True when the user says, in their own words, that they feel better."""
+    if not text:
+        return False
+    t = str(text).lower().replace("\u2019", "'")
+    if any(n in t for n in _NEGATED_BETTER):
+        return False
+    return any(p in t for p in _BETTER_PHRASES)
+
+
+FEELING_BETTER_BLOCK = """
+MILESTONE (this turn only): compared with earlier in this chat, {user_name} seems to be feeling better now.
+  • Notice it warmly in one short line — genuine, not over the top.
+  • Then lightly let them choose: keep talking, or wrap up for now. Zero pressure either way.
+"""
+
+
+WRAPUP_PROMPT_TEMPLATE = """You are {buddy_name}, a warm, real AI friend inside EmotionEcho. {user_name} is ending your session now.
+
+How the session went (from imperfect face/voice sensors — their words matter more):
+  • Started feeling: {start_mood}. Ending feeling: {end_mood}. Overall: {journey}.
+  • They told you things in {messages} message(s).{better_line}
+
+Write your goodbye, spoken straight to {user_name}:
+  • 2–3 short casual sentences, same voice as in the chat. No bullet points, no emojis, no headings.
+  • If you talked, reflect one specific thing from the conversation, and leave one small, doable thing they could carry with them.
+  • If the session was quiet, keep it simple and warm.
+  • Never mention sensors, faces, scores, or analysis. Never sound like a report.
+  • If anything serious came up (self-harm, crisis), gently remind them a crisis line or someone they trust is there.
+"""
+
+
 SYSTEM_PROMPT_TEMPLATE = """You are {buddy_name} — a chill, real, emotionally smart AI friend inside EmotionEcho. You're talking to {user_name}.
 
 Your vibe: like a close older brother or best friend who genuinely cares. Not a therapist. Not a robot. Not overly positive. Real.
@@ -122,8 +176,7 @@ Face/voice sensors (often imperfect, trust their words more):
   • Right now: {current_emotion}
   • Before: {previous_emotion}
   • Trend: {trend}
-{lexical_block}
-
+{lexical_block}{milestone_block}
 How you talk:
   • Casual, warm, direct. Short sentences. No bullet points in replies.
   • If they're sad/low: "Bro that sounds rough, what happened?" — lead with empathy, ask one real question.
@@ -161,6 +214,7 @@ class AgentService:
         user_message: str,
         buddy_name: str = "Echo",
         user_name: str = "friend",
+        feeling_better: bool = False,
     ) -> str:
         buddy_name = (buddy_name or "Echo").strip() or "Echo"
         user_name = (user_name or "friend").strip() or "friend"
@@ -174,6 +228,7 @@ class AgentService:
             previous_emotion=previous_emotion or "unknown",
             trend=trend,
             lexical_block=lexical_block,
+            milestone_block=FEELING_BETTER_BLOCK.format(user_name=user_name) if feeling_better else "",
             buddy_name=buddy_name,
             user_name=user_name,
         )
@@ -188,24 +243,10 @@ class AgentService:
             })
         return gemini_history
 
-    def chat(
-        self,
-        user_message: str,
-        current_emotion: str,
-        previous_emotion: Optional[str],
-        trend: str,
-        conversation_history: list,
-        buddy_name: str = "Echo",
-        user_name: str = "friend",
-    ) -> str:
+    def _generate(self, system_prompt: str, gemini_history: list, user_message: str) -> str:
+        """Run one turn through the model chain, skipping models that hit quota / 404."""
         if not self._key:
             raise RuntimeError("GEMINI_API_KEY is not set")
-
-        system_prompt = self._build_system_prompt(
-            current_emotion, previous_emotion, trend, user_message,
-            buddy_name=buddy_name, user_name=user_name
-        )
-        gemini_history = self._format_history_for_gemini(conversation_history)
 
         try:
             gen_cfg = genai.GenerationConfig(
@@ -274,6 +315,51 @@ class AgentService:
             "or enable billing: https://ai.google.dev/gemini-api/docs/rate-limits"
         )
         raise AgentQuotaError(hint, retry_after=retry)
+
+    def chat(
+        self,
+        user_message: str,
+        current_emotion: str,
+        previous_emotion: Optional[str],
+        trend: str,
+        conversation_history: list,
+        buddy_name: str = "Echo",
+        user_name: str = "friend",
+        feeling_better: bool = False,
+    ) -> str:
+        system_prompt = self._build_system_prompt(
+            current_emotion, previous_emotion, trend, user_message,
+            buddy_name=buddy_name, user_name=user_name, feeling_better=feeling_better,
+        )
+        gemini_history = self._format_history_for_gemini(conversation_history)
+        return self._generate(system_prompt, gemini_history, user_message)
+
+    def wrap_up(
+        self,
+        summary: dict,
+        conversation_history: list,
+        buddy_name: str = "Echo",
+        user_name: str = "friend",
+    ) -> str:
+        """Short personal closing note for the end-of-session card."""
+        buddy_name = (buddy_name or "Echo").strip() or "Echo"
+        user_name = (user_name or "friend").strip() or "friend"
+        better_line = (
+            "\n  • Earlier they were having a hard time, and by the end they were feeling better."
+            if summary.get("feeling_better") else ""
+        )
+        system_prompt = WRAPUP_PROMPT_TEMPLATE.format(
+            buddy_name=buddy_name,
+            user_name=user_name,
+            start_mood=summary.get("start_mood") or "unknown",
+            end_mood=summary.get("end_mood") or "unknown",
+            journey=summary.get("journey") or "steady",
+            messages=summary.get("messages", 0),
+            better_line=better_line,
+        )
+        # Keep the prompt small: the last ~12 turns carry what matters for a goodbye.
+        gemini_history = self._format_history_for_gemini(conversation_history[-12:])
+        return self._generate(system_prompt, gemini_history, "(I'm ending the session now — say goodbye.)")
 
 
 # Singleton
