@@ -1,0 +1,117 @@
+/* ════════════════════════════════════════════════════════════════
+   EmotionEcho — Theme
+   "Evening call": warm ink, paper-cream type, one clay accent.
+   Shared by index.html and onboarding.html.
+   ════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* Surfaces — warm, slightly brown blacks (never blue/purple) */
+  --ink:        #12100d;
+  --ink-2:      #181512;
+  --tile:       #1d1a16;
+  --tile-2:     #24201b;
+  --raise:      #2c2721;
+  --line:       rgba(239, 230, 214, 0.08);
+  --line-2:     rgba(239, 230, 214, 0.14);
+
+  /* Type */
+  --paper:      #efe6d6;
+  --paper-2:    #bdb3a3;
+  --paper-3:    #857c6f;
+
+  /* One accent */
+  --clay:       #d9875c;
+  --clay-hi:    #e89e74;
+  --clay-dim:   rgba(217, 135, 92, 0.14);
+  --danger:     #c9604c;
+
+  /* Emotions — muted, earthy, distinguishable */
+  --e-happy:     #e0b252;
+  --e-sad:       #7fa3c7;
+  --e-angry:     #cf6b55;
+  --e-fearful:   #a690c4;
+  --e-disgust:   #8fae7e;
+  --e-surprised: #e39a5b;
+  --e-neutral:   #a39b8d;
+
+  /* Type families */
+  --serif: 'Fraunces', Georgia, serif;
+  --sans:  'Hanken Grotesk', system-ui, sans-serif;
+
+  --r-lg: 22px;
+  --r-md: 14px;
+  --r-sm: 10px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { height: 100%; font-size: 15px; }
+body {
+  min-height: 100%;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--sans);
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+/* A whisper of film grain so flat surfaces don't look rendered */
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 999;
+  opacity: 0.035; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+* { scrollbar-width: thin; scrollbar-color: var(--raise) transparent; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+
+/* Wordmark — custom echo mark, not a glyph */
+.wordmark { display: inline-flex; align-items: center; gap: 0.55rem; text-decoration: none; color: var(--paper); }
+.wordmark svg { width: 22px; height: 22px; flex-shrink: 0; }
+.wordmark span {
+  font-family: var(--serif); font-weight: 560; font-size: 1.15rem;
+  letter-spacing: -0.01em; font-variation-settings: "SOFT" 60, "opsz" 36;
+}
+
+/* Small caps label */
+.eyebrow {
+  font-size: 0.68rem; font-weight: 600; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--paper-3);
+}
+
+/* Emotion dot */
+.mood-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--e-neutral); flex-shrink: 0; }
+.mood-dot[data-e="happy"]     { background: var(--e-happy); }
+.mood-dot[data-e="sad"]       { background: var(--e-sad); }
+.mood-dot[data-e="angry"]     { background: var(--e-angry); }
+.mood-dot[data-e="fearful"]   { background: var(--e-fearful); }
+.mood-dot[data-e="disgust"]   { background: var(--e-disgust); }
+.mood-dot[data-e="surprised"] { background: var(--e-surprised); }
+.mood-dot[data-e="neutral"]   { background: var(--e-neutral); }
+
+/* Fill classes used by the wrap-up mix bar (CONFIG.FILL_CLASS) */
+.fill-happy    { background: var(--e-happy); }
+.fill-sad      { background: var(--e-sad); }
+.fill-angry    { background: var(--e-angry); }
+.fill-fearful  { background: var(--e-fearful); }
+.fill-disgust  { background: var(--e-disgust); }
+.fill-surprised{ background: var(--e-surprised); }
+.fill-neutral  { background: var(--e-neutral); }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  height: 44px; padding: 0 1.3rem; border-radius: 999px;
+  border: 1px solid var(--line-2); background: transparent; color: var(--paper);
+  font-size: 0.92rem; font-weight: 600; cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.12s;
+}
+.btn:hover { border-color: rgba(239, 230, 214, 0.28); }
+.btn:active { transform: scale(0.98); }
+.btn-primary { background: var(--clay); border-color: var(--clay); color: #1a120c; }
+.btn-primary:hover { background: var(--clay-hi); border-color: var(--clay-hi); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

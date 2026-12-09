@@ -3,651 +3,434 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>EmotionEcho — Feel Understood</title>
+  <title>EmotionEcho</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="css/main.css?v=11c"/>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..700,0..100;1,9..144,300..700,0..100&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="css/theme.css?v=12"/>
   <style>
+    body { height: 100vh; overflow: hidden; display: grid; grid-template-rows: 64px 1fr 88px; }
 
-    /* ── Layout ── */
-    body { overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
+    /* ── Top bar ─────────────────────────────────────────────── */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 24px; gap: 1rem;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .with-buddy {
+      color: var(--paper-3); font-size: 0.88rem; padding-left: 14px;
+      border-left: 1px solid var(--line-2); white-space: nowrap;
+    }
+    .with-buddy b { color: var(--paper-2); font-weight: 600; }
 
-    .app-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0.75rem 1.5rem;
-      border-bottom: 1px solid rgba(255,255,255,0.06);
-      backdrop-filter: blur(12px);
-      background: rgba(14,13,18,0.7);
-      z-index: 100;
-      flex-shrink: 0;
-    }
-    .header-left { display: flex; align-items: center; gap: 1rem; }
-    .logo {
-      display: flex; align-items: center; gap: 0.5rem;
-      font-family: var(--font-display); font-weight: 700;
-      font-size: 1rem; color: var(--text-primary);
-    }
-    .logo-icon { color: var(--accent); animation: logoSpin 8s linear infinite; }
-    #buddyLabel {
-      font-size: 0.72rem; color: var(--accent);
-      font-family: var(--font-mono); opacity: 0.9;
-    }
-    .header-right { display: flex; align-items: center; gap: 0.75rem; }
-    .status-pill {
-      display: flex; align-items: center; gap: 0.4rem;
-      font-family: var(--font-mono); font-size: 0.68rem;
-      color: var(--text-muted);
-    }
-    .status-dot {
-      width: 6px; height: 6px; border-radius: 50%;
-      background: var(--text-muted);
-      transition: background 0.3s;
-    }
-    .status-dot.active { background: #5BA85B; box-shadow: 0 0 6px #5BA85B; }
+    .mood-strip { display: flex; align-items: center; gap: 10px; }
+    .mood-strip .eyebrow { font-size: 0.62rem; }
+    .trail { display: flex; gap: 5px; align-items: center; min-height: 10px; }
+    .trail .mood-dot { width: 7px; height: 7px; opacity: 0.9; }
+    .trail .mood-dot:last-child { width: 10px; height: 10px; box-shadow: 0 0 0 3px rgba(239,230,214,0.06); }
+    .trail:empty::after { content: "—"; color: var(--paper-3); font-size: 0.8rem; }
 
-    /* ── Main video call area ── */
-    .call-area {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0;
-      position: relative;
-      overflow: hidden;
+    .status { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--paper-2); white-space: nowrap; }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--paper-3); transition: background 0.3s; }
+    .status-dot.active { background: #9cc28a; box-shadow: 0 0 0 4px rgba(156,194,138,0.14); }
+
+    /* ── Stage ───────────────────────────────────────────────── */
+    .stage {
+      display: grid; grid-template-columns: 1fr 1fr 0px; gap: 12px;
+      padding: 0 16px; min-height: 0;
+      transition: grid-template-columns 0.45s var(--ease);
+    }
+    .stage:has(.chat-panel.open) { grid-template-columns: 1fr 1fr 380px; }
+
+    .tile {
+      position: relative; overflow: hidden; border-radius: var(--r-lg);
+      background: var(--tile); border: 1px solid var(--line); min-height: 0;
     }
 
-    /* ── User camera side ── */
-    .user-side {
-      position: relative;
-      background: #0A0910;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-right: 1px solid rgba(255,255,255,0.06);
-    }
+    /* You */
     #videoEl {
-      width: 100%; height: 100%;
-      object-fit: cover;
-      transform: scaleX(-1);
-      opacity: 0;
-      transition: opacity 0.5s;
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; transform: scaleX(-1);
+      opacity: 0; transition: opacity 0.6s;
     }
     #videoEl.active { opacity: 1; }
+    .camera-off {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 14px;
+      color: var(--paper-3); text-align: center; padding: 24px;
+    }
+    .camera-off svg { width: 34px; height: 34px; opacity: 0.6; }
+    .camera-off p { font-size: 0.9rem; max-width: 24ch; line-height: 1.5; }
 
-    .user-label {
-      position: absolute; bottom: 1rem; left: 1rem;
-      font-family: var(--font-mono); font-size: 0.68rem;
-      color: rgba(255,255,255,0.5);
-      background: rgba(0,0,0,0.4);
-      padding: 0.3rem 0.7rem; border-radius: 20px;
-      backdrop-filter: blur(8px);
+    .tile-top { position: absolute; top: 14px; left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 7px;
+      height: 28px; padding: 0 11px; border-radius: 999px;
+      background: rgba(18,16,13,0.72); border: 1px solid var(--line);
+      font-size: 0.75rem; color: var(--paper-2); white-space: nowrap;
+      backdrop-filter: blur(6px);
     }
+    .latency { font-variant-numeric: tabular-nums; color: var(--paper-3); }
 
-    /* Emotion pill over user camera */
-    .emotion-pill {
-      position: absolute; top: 1rem; left: 50%;
-      transform: translateX(-50%);
-      display: flex; align-items: center; gap: 0.5rem;
-      background: rgba(0,0,0,0.5);
-      border: 1px solid rgba(255,255,255,0.1);
-      padding: 0.4rem 0.9rem; border-radius: 20px;
-      backdrop-filter: blur(12px);
-      font-family: var(--font-mono); font-size: 0.72rem;
-      color: var(--text-secondary);
-      transition: all 0.3s;
-      white-space: nowrap;
+    .nametag {
+      position: absolute; left: 14px; bottom: 14px; right: 14px;
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
     }
-    .emotion-pill .e-glyph { font-size: 1rem; }
-    .emotion-pill .e-label { text-transform: capitalize; }
-    .emotion-pill .e-conf  { color: var(--text-muted); font-size: 0.65rem; }
+    .nametag .who {
+      height: 32px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center;
+      background: rgba(18,16,13,0.78); border: 1px solid var(--line);
+      font-weight: 600; font-size: 0.86rem; backdrop-filter: blur(6px);
+    }
+    .mood-chip {
+      height: 32px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(18,16,13,0.78); border: 1px solid var(--line); font-size: 0.82rem;
+      backdrop-filter: blur(6px);
+    }
+    .mood-chip .label { text-transform: capitalize; color: var(--paper); }
+    .mood-chip .conf { color: var(--paper-3); font-variant-numeric: tabular-nums; }
+    .mood-chip .mood-dot { width: 9px; height: 9px; transition: background 0.5s; }
+    .mood-chip .mood-dot[data-e="none"] { background: transparent; border: 1.5px dashed var(--paper-3); }
 
-    /* Latency badge */
-    .latency-badge {
-      position: absolute; bottom: 1rem; right: 1rem;
-      font-family: var(--font-mono); font-size: 0.62rem;
-      color: rgba(255,255,255,0.3);
-      background: rgba(0,0,0,0.3);
-      padding: 0.2rem 0.5rem; border-radius: 8px;
-    }
-
-    /* Sensing controls */
-    .sensing-controls {
-      position: absolute; top: 1rem; left: 1rem;
-      display: flex; gap: 0.5rem;
-    }
-    .sense-btn {
-      font-family: var(--font-mono); font-size: 0.65rem;
-      padding: 0.3rem 0.7rem; border-radius: 20px;
-      border: 1px solid rgba(255,255,255,0.12);
-      background: rgba(0,0,0,0.4);
-      color: var(--text-muted);
-      cursor: pointer; transition: all 0.2s;
-      backdrop-filter: blur(8px);
-    }
-    .sense-btn.on {
-      border-color: var(--accent);
-      color: var(--accent);
-      background: rgba(201,169,110,0.1);
-    }
-
-    /* ── Sam's side ── */
-    .sam-side {
-      position: relative;
-      background: #0D0B16;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+    /* Buddy */
+    .tile--buddy {
+      background:
+        radial-gradient(60% 55% at 50% 46%, color-mix(in srgb, var(--buddy, var(--clay)) 16%, transparent), transparent 70%),
+        var(--tile);
     }
     .avatar-wrap {
-      position: relative;
-      width: 70%;
-      max-width: 360px;
-      aspect-ratio: 1;
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      padding: 56px 24px 72px;
     }
-    .sam-label {
-      position: absolute; bottom: 1rem; right: 1rem;
-      font-family: var(--font-mono); font-size: 0.68rem;
-      color: rgba(255,255,255,0.5);
-      background: rgba(0,0,0,0.4);
-      padding: 0.3rem 0.7rem; border-radius: 20px;
-      backdrop-filter: blur(8px);
-    }
-    .sam-emotion-label {
-      position: absolute; top: 1rem; right: 50%;
-      transform: translateX(50%);
-      font-family: var(--font-mono); font-size: 0.68rem;
-      color: var(--text-muted);
-      background: rgba(0,0,0,0.4);
-      padding: 0.3rem 0.7rem; border-radius: 20px;
-      backdrop-filter: blur(8px);
-      white-space: nowrap;
-    }
+    #avatarContainer { width: min(62%, 300px); aspect-ratio: 1; }
+    .buddy-line { color: var(--paper-3); font-size: 0.82rem; }
+    .speaking { display: inline-flex; align-items: flex-end; gap: 3px; height: 14px; opacity: 0; transition: opacity 0.3s; }
+    .speaking.visible { opacity: 1; }
+    .speaking i { width: 3px; border-radius: 2px; background: var(--clay); transform-origin: bottom; animation: eq 0.9s ease-in-out infinite; }
+    .speaking i:nth-child(1) { height: 7px; }
+    .speaking i:nth-child(2) { height: 14px; animation-delay: 0.15s; }
+    .speaking i:nth-child(3) { height: 10px; animation-delay: 0.3s; }
+    @keyframes eq { 0%,100% { transform: scaleY(0.45); } 50% { transform: scaleY(1); } }
 
-    /* Sam speaking indicator */
-    .sam-speaking {
-      position: absolute;
-      bottom: 1rem; left: 50%; transform: translateX(-50%);
-      display: flex; align-items: center; gap: 4px;
-      opacity: 0; transition: opacity 0.3s;
-    }
-    .sam-speaking.visible { opacity: 1; }
-    .speak-bar {
-      width: 3px; height: 16px;
-      background: var(--accent); border-radius: 2px;
-      animation: speakBounce 0.6s ease-in-out infinite alternate;
-    }
-    .speak-bar:nth-child(2) { animation-delay: 0.1s; height: 24px; }
-    .speak-bar:nth-child(3) { animation-delay: 0.2s; }
-    @keyframes speakBounce {
-      from { transform: scaleY(0.4); }
-      to   { transform: scaleY(1); }
-    }
-
-    /* ── Floating chat panel ── */
+    /* ── Chat drawer ─────────────────────────────────────────── */
     .chat-panel {
-      position: absolute;
-      bottom: 0; left: 0; right: 0;
-      max-height: 45vh;
-      background: rgba(14,13,18,0.88);
-      border-top: 1px solid rgba(255,255,255,0.07);
-      backdrop-filter: blur(24px);
-      display: flex;
-      flex-direction: column;
-      transform: translateY(calc(100% - 52px));
-      transition: transform 0.35s cubic-bezier(0.4,0,0.2,1);
-      z-index: 50;
+      display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+      background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--r-lg);
+      opacity: 0; transform: translateX(12px); pointer-events: none;
+      transition: opacity 0.3s, transform 0.45s var(--ease);
     }
-    .chat-panel.open { transform: translateY(0); }
+    .chat-panel.open { opacity: 1; transform: none; pointer-events: auto; }
+    .chat-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 16px 16px 14px 20px; border-bottom: 1px solid var(--line);
+    }
+    .chat-head h2 { font-family: var(--serif); font-weight: 500; font-size: 1.12rem; letter-spacing: -0.01em; }
+    .emotion-ribbon { display: none; font-size: 0.75rem; color: var(--paper-3); margin-top: 2px; }
+    .emotion-ribbon.visible { display: block; }
+    .icon-btn {
+      width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+      background: transparent; border: 1px solid transparent; color: var(--paper-2); cursor: pointer; flex-shrink: 0;
+    }
+    .icon-btn:hover { background: var(--tile-2); color: var(--paper); }
+    .icon-btn svg { width: 18px; height: 18px; }
 
-    /* Chat toggle bar */
-    .chat-toggle {
-      height: 52px;
-      display: flex; align-items: center;
-      justify-content: space-between;
-      padding: 0 1.5rem;
-      cursor: pointer;
-      flex-shrink: 0;
+    .chat-messages {
+      flex: 1; overflow-y: auto; padding: 18px 16px 12px;
+      display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth;
     }
-    .chat-toggle-left {
-      display: flex; align-items: center; gap: 0.75rem;
-      font-family: var(--font-mono); font-size: 0.72rem;
-      color: var(--text-secondary);
+    .msg { display: flex; flex-direction: column; gap: 4px; max-width: 86%; animation: rise 0.35s var(--ease) both; }
+    @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    .msg.user { align-self: flex-end; align-items: flex-end; }
+    .msg.assistant { align-self: flex-start; }
+    .msg.system { align-self: stretch; max-width: 100%; align-items: center; }
+    .msg-bubble { padding: 10px 14px; border-radius: 18px; font-size: 0.92rem; line-height: 1.55; }
+    .msg.user .msg-bubble { background: var(--clay); color: #1a120c; border-bottom-right-radius: 6px; }
+    .msg.assistant .msg-bubble { background: var(--tile-2); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
+    .msg.system .msg-bubble {
+      background: none; padding: 2px 8px; font-size: 0.78rem; color: var(--paper-3); text-align: center; line-height: 1.45;
+    }
+    .msg-time { font-size: 0.68rem; color: var(--paper-3); padding: 0 6px; font-variant-numeric: tabular-nums; }
+
+    .typing-bubble {
+      display: none; align-self: flex-start; gap: 4px; align-items: center;
+      background: var(--tile-2); border: 1px solid var(--line); border-radius: 18px; border-bottom-left-radius: 6px;
+      padding: 13px 15px;
+    }
+    .typing-bubble.visible { display: flex; }
+    .typing-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--paper-3); animation: bob 1.2s ease-in-out infinite; }
+    .typing-dot:nth-child(2) { animation-delay: 0.15s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.3s; }
+    @keyframes bob { 0%,60%,100% { transform: none; opacity: 0.5; } 30% { transform: translateY(-4px); opacity: 1; } }
+
+    /* Feeling-better choices */
+    .choice-row { flex-direction: row !important; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .choice-chip {
+      height: 36px; padding: 0 15px; border-radius: 999px; cursor: pointer; font-size: 0.85rem; font-weight: 600;
+      border: 1px solid var(--line-2); background: transparent; color: var(--paper-2); transition: all 0.2s;
+    }
+    .choice-chip:hover { color: var(--paper); border-color: rgba(239,230,214,0.3); }
+    .choice-chip.primary { background: var(--clay-dim); border-color: rgba(217,135,92,0.5); color: var(--clay-hi); }
+
+    .chat-input-row { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+    .chat-input {
+      flex: 1; min-width: 0; height: 44px; padding: 0 16px; border-radius: 999px;
+      background: var(--tile); border: 1px solid var(--line-2); color: var(--paper);
+      font: inherit; font-size: 0.92rem; outline: none; transition: border-color 0.2s;
+    }
+    .chat-input::placeholder { color: var(--paper-3); }
+    .chat-input:focus { border-color: rgba(217,135,92,0.55); }
+    .chat-input:disabled { opacity: 0.5; }
+    .send-btn {
+      width: 44px; height: 44px; border-radius: 50%; border: none; cursor: pointer; flex-shrink: 0;
+      background: var(--clay); color: #1a120c; display: inline-flex; align-items: center; justify-content: center;
+      transition: background 0.2s, opacity 0.2s;
+    }
+    .send-btn:hover:not(:disabled) { background: var(--clay-hi); }
+    .send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .send-btn svg { width: 18px; height: 18px; }
+
+    /* ── Dock ────────────────────────────────────────────────── */
+    .dock { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 16px; }
+    .dock-sep { width: 1px; height: 28px; background: var(--line-2); margin: 0 6px; }
+    .dock-btn {
+      position: relative; width: 52px; height: 52px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: var(--tile-2); border: 1px solid var(--line); color: var(--paper-3);
+      cursor: pointer; transition: background 0.2s, color 0.2s, border-color 0.2s;
+    }
+    .dock-btn svg { width: 21px; height: 21px; }
+    .dock-btn:hover { background: var(--raise); color: var(--paper); }
+    .dock-btn.on { color: var(--paper); background: var(--raise); border-color: var(--line-2); }
+    .dock-btn .slash { position: absolute; width: 26px; height: 2px; background: currentColor; transform: rotate(-45deg); border-radius: 2px; box-shadow: 0 0 0 2px var(--tile-2); }
+    .dock-btn.on .slash { display: none; }
+    .dock-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .dock-btn[data-tip]:hover::after {
+      content: attr(data-tip); position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%);
+      white-space: nowrap; font-size: 0.74rem; color: var(--paper); background: var(--raise);
+      padding: 5px 9px; border-radius: 8px; pointer-events: none;
     }
     .chat-unread {
-      width: 18px; height: 18px; border-radius: 50%;
-      background: var(--accent); color: var(--ink);
-      font-size: 0.6rem; font-weight: 700;
-      display: none; align-items: center; justify-content: center;
+      position: absolute; top: 2px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px;
+      border-radius: 999px; background: var(--clay); color: #1a120c;
+      font-size: 0.66rem; font-weight: 700; display: none; align-items: center; justify-content: center;
+      border: 2px solid var(--ink);
     }
-    .chat-unread.visible { display: flex; }
-    .chat-chevron {
-      font-size: 0.75rem; color: var(--text-muted);
-      transition: transform 0.3s;
-    }
-    .chat-panel.open .chat-chevron { transform: rotate(180deg); }
-
-    /* Emotion ribbon inside chat */
-    .emotion-ribbon {
-      padding: 0.4rem 1.5rem;
-      font-family: var(--font-mono); font-size: 0.68rem;
-      color: var(--text-muted);
-      border-bottom: 1px solid rgba(255,255,255,0.05);
-      flex-shrink: 0;
-      display: none;
-    }
-    .emotion-ribbon.visible { display: block; }
-
-    /* Messages */
-    .chat-messages {
-      flex: 1;
-      overflow-y: auto;
-      padding: 1rem 1.5rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
-      scroll-behavior: smooth;
-    }
-    .chat-messages::-webkit-scrollbar { width: 3px; }
-    .chat-messages::-webkit-scrollbar-thumb {
-      background: rgba(255,255,255,0.1); border-radius: 2px;
-    }
-
-    /* Message bubbles */
-    .msg {
-      display: flex;
-      flex-direction: column;
-      max-width: 70%;
-      gap: 0.2rem;
-      animation: msgPop 0.25s var(--ease-out-expo) both;
-    }
-    @keyframes msgPop {
-      from { opacity: 0; transform: translateY(8px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
-    .msg.user { align-self: flex-end; align-items: flex-end; }
-    .msg.assistant { align-self: flex-start; align-items: flex-start; }
-    .msg.system { align-self: center; align-items: center; max-width: 90%; }
-
-    .msg-bubble {
-      padding: 0.65rem 0.9rem;
-      border-radius: 16px;
-      font-size: 0.88rem;
-      line-height: 1.55;
-      color: var(--text-primary);
-    }
-    .msg.user .msg-bubble {
-      background: var(--accent);
-      color: var(--ink);
-      border-bottom-right-radius: 4px;
-    }
-    .msg.assistant .msg-bubble {
-      background: rgba(255,255,255,0.07);
-      border: 1px solid rgba(255,255,255,0.08);
-      border-bottom-left-radius: 4px;
-    }
-    .msg.system .msg-bubble {
-      background: transparent;
-      color: var(--text-muted);
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-      border: none; padding: 0.2rem 0;
-    }
-    .msg-time {
-      font-family: var(--font-mono); font-size: 0.62rem;
-      color: var(--text-muted); padding: 0 0.3rem;
-    }
-
-    /* Typing indicator */
-    .typing-bubble {
-      display: none;
-      align-self: flex-start;
-      background: rgba(255,255,255,0.07);
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 16px; border-bottom-left-radius: 4px;
-      padding: 0.7rem 1rem;
-    }
-    .typing-bubble.visible { display: flex; gap: 4px; align-items: center; }
-    .typing-dot {
-      width: 6px; height: 6px; border-radius: 50%;
-      background: var(--text-muted);
-      animation: typingBounce 1.2s ease-in-out infinite;
-    }
-    .typing-dot:nth-child(2) { animation-delay: 0.2s; }
-    .typing-dot:nth-child(3) { animation-delay: 0.4s; }
-    @keyframes typingBounce {
-      0%,60%,100% { transform: translateY(0); }
-      30%         { transform: translateY(-6px); }
-    }
-
-    /* Chat input */
-    .chat-input-row {
-      display: flex; align-items: center; gap: 0.75rem;
-      padding: 0.75rem 1.25rem;
-      border-top: 1px solid rgba(255,255,255,0.06);
-      flex-shrink: 0;
-    }
-    .chat-input {
-      flex: 1;
-      background: rgba(255,255,255,0.05);
-      border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 24px;
-      padding: 0.65rem 1rem;
-      color: var(--text-primary);
-      font-family: var(--font-display);
-      font-size: 0.88rem;
-      outline: none;
-      transition: border-color 0.2s;
-    }
-    .chat-input::placeholder { color: var(--text-muted); }
-    .chat-input:focus { border-color: rgba(201,169,110,0.4); }
-    .send-btn {
-      width: 38px; height: 38px; border-radius: 50%;
-      background: var(--accent); border: none;
-      display: flex; align-items: center; justify-content: center;
-      cursor: pointer; transition: opacity 0.2s, transform 0.15s;
-      flex-shrink: 0; color: var(--ink); font-size: 1rem;
-    }
-    .send-btn:hover { opacity: 0.85; }
-    .send-btn:active { transform: scale(0.92); }
-
-    /* ── Session control button ── */
+    .chat-unread.visible { display: inline-flex; }
     .session-btn {
-      font-family: var(--font-mono); font-size: 0.72rem;
-      padding: 0.45rem 1rem; border-radius: 20px;
-      border: 1px solid rgba(255,255,255,0.12);
-      background: rgba(255,255,255,0.05);
-      color: var(--text-secondary);
-      cursor: pointer; transition: all 0.2s;
+      height: 52px; padding: 0 24px; border-radius: 999px; border: none; cursor: pointer;
+      background: var(--danger); color: #fff6ef; font-weight: 700; font-size: 0.92rem;
+      display: inline-flex; align-items: center; gap: 9px; transition: filter 0.2s, background 0.2s;
     }
-    .session-btn:hover { border-color: rgba(255,100,100,0.4); color: #D95B5B; }
-    .session-btn.start {
-      border-color: rgba(91,168,91,0.4);
-      color: #5BA85B;
-      background: rgba(91,168,91,0.08);
-    }
+    .session-btn:hover { filter: brightness(1.08); }
+    .session-btn.start { background: var(--clay); color: #1a120c; }
+    .session-btn svg { width: 18px; height: 18px; }
 
-    /* ── Voice mute toggle ── */
-    .voice-btn {
-      width: 34px; height: 30px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 0.95rem; line-height: 1;
-      border-radius: 20px;
-      border: 1px solid rgba(255,255,255,0.12);
-      background: rgba(255,255,255,0.05);
-      color: var(--text-secondary);
-      cursor: pointer; transition: all 0.2s;
-    }
-    .voice-btn:hover:not(:disabled) { border-color: rgba(201,169,110,0.4); }
-    .voice-btn.on {
-      border-color: var(--accent);
-      background: rgba(201,169,110,0.1);
-    }
-    .voice-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-
-    /* ── Emotion trail (moved to header) ── */
-    .trail-wrap {
-      display: flex; gap: 4px; align-items: center;
-    }
-    .trail-dot {
-      width: 10px; height: 10px; border-radius: 50%;
-      background: var(--text-muted); opacity: 0.5;
-      font-size: 0.6rem;
-      display: flex; align-items: center; justify-content: center;
-    }
-
-    /* ── Analytics sidebar ── */
-    .analytics-btn {
-      font-family: var(--font-mono); font-size: 0.68rem;
-      padding: 0.35rem 0.75rem; border-radius: 20px;
-      border: 1px solid rgba(255,255,255,0.1);
-      background: transparent; color: var(--text-muted);
-      cursor: pointer;
-    }
-
-    /* No camera placeholder */
-    .no-camera {
-      display: flex; flex-direction: column;
-      align-items: center; justify-content: center;
-      gap: 1rem; color: var(--text-muted);
-      font-family: var(--font-mono); font-size: 0.8rem;
-    }
-    .no-camera-icon { font-size: 3rem; opacity: 0.4; }
-
-    /* ── Day 10: feeling-better choice chips ── */
-    .choice-row {
-      flex-direction: row !important; flex-wrap: wrap;
-      justify-content: center; gap: 0.5rem; max-width: 100% !important;
-    }
-    .choice-chip {
-      font-family: var(--font-mono); font-size: 0.72rem;
-      padding: 0.45rem 0.95rem; border-radius: 20px;
-      border: 1px solid rgba(255,255,255,0.14);
-      background: rgba(255,255,255,0.05); color: var(--text-secondary);
-      cursor: pointer; transition: all 0.2s;
-    }
-    .choice-chip:hover { border-color: rgba(201,169,110,0.5); color: var(--text-primary); }
-    .choice-chip.primary { border-color: var(--accent); color: var(--accent); background: rgba(201,169,110,0.1); }
-    .choice-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-    /* ── Day 10: session wrap-up card ── */
+    /* ── Wrap-up ─────────────────────────────────────────────── */
     .wrapup-overlay {
-      position: fixed; inset: 0; z-index: 200;
-      display: flex; align-items: center; justify-content: center;
-      padding: 1rem;
-      background: rgba(8,7,12,0.6); backdrop-filter: blur(6px);
-      opacity: 0; pointer-events: none; visibility: hidden;
+      position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 16px;
+      background: rgba(10, 9, 7, 0.66); backdrop-filter: blur(5px);
+      opacity: 0; visibility: hidden; pointer-events: none;
       transition: opacity 0.3s, visibility 0s linear 0.3s;
     }
-    .wrapup-overlay.open { opacity: 1; pointer-events: auto; visibility: visible; transition: opacity 0.3s; }
+    .wrapup-overlay.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.3s; }
     .wrapup-card {
-      width: 100%; max-width: 440px; max-height: calc(100vh - 2rem); overflow-y: auto;
-      background: rgba(22,20,30,0.96);
-      border: 1px solid rgba(255,255,255,0.08); border-radius: 20px;
-      padding: 1.5rem 1.5rem 1.25rem;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.5);
-      transform: translateY(12px) scale(0.98); transition: transform 0.35s var(--ease-out-expo);
+      width: 100%; max-width: 460px; max-height: calc(100vh - 32px); overflow-y: auto;
+      background: var(--ink-2); border: 1px solid var(--line-2); border-radius: 26px;
+      padding: 28px 28px 22px; box-shadow: 0 30px 80px rgba(0,0,0,0.55);
+      transform: translateY(10px); transition: transform 0.45s var(--ease);
     }
     .wrapup-overlay.open .wrapup-card { transform: none; }
-    .wu-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 1.1rem; }
-    .wu-title { font-family: var(--font-display); font-weight: 700; font-size: 1.1rem; color: var(--text-primary); }
-    .wu-date  { font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-muted); }
+    .wu-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+    .wu-title { font-family: var(--serif); font-weight: 500; font-size: 1.6rem; letter-spacing: -0.02em; line-height: 1.1; }
+    .wu-date { font-size: 0.78rem; color: var(--paper-3); white-space: nowrap; }
 
-    .wu-arc { display: flex; align-items: center; justify-content: center; gap: 1.25rem; }
-    .wu-mood { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; min-width: 72px; }
-    .wu-mood-glyph { font-size: 2.1rem; line-height: 1; }
-    .wu-mood-label { font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-secondary); text-transform: capitalize; }
-    .wu-mood-cap { font-family: var(--font-mono); font-size: 0.58rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; }
-    .wu-arrow { color: var(--text-muted); font-size: 1.2rem; }
-    .wu-journey {
-      display: block; width: fit-content; margin: 0.8rem auto 1.1rem;
-      font-family: var(--font-mono); font-size: 0.7rem;
-      padding: 0.3rem 0.8rem; border-radius: 20px;
-      border: 1px solid rgba(255,255,255,0.1); color: var(--text-secondary);
+    .wu-arc { display: flex; align-items: center; gap: 14px; margin-top: 22px; }
+    .wu-mood { display: flex; align-items: center; gap: 10px; }
+    .wu-disc { width: 34px; height: 34px; border-radius: 50%; background: var(--e-neutral); box-shadow: inset 0 0 0 4px rgba(18,16,13,0.25); }
+    .wu-disc[data-e="happy"] { background: var(--e-happy); } .wu-disc[data-e="sad"] { background: var(--e-sad); }
+    .wu-disc[data-e="angry"] { background: var(--e-angry); } .wu-disc[data-e="fearful"] { background: var(--e-fearful); }
+    .wu-disc[data-e="disgust"] { background: var(--e-disgust); } .wu-disc[data-e="surprised"] { background: var(--e-surprised); }
+    .wu-mood-text { display: flex; flex-direction: column; gap: 1px; }
+    .wu-mood-cap { font-size: 0.66rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--paper-3); font-weight: 600; }
+    .wu-mood-label { font-size: 0.98rem; font-weight: 600; text-transform: capitalize; }
+    .wu-arrow { flex: 1; height: 1px; background: linear-gradient(90deg, var(--line-2), var(--clay), var(--line-2)); position: relative; min-width: 24px; }
+    .wu-arrow::after { content: ""; position: absolute; right: -1px; top: -3px; border: 3.5px solid transparent; border-left: 6px solid var(--line-2); }
+    .wu-journey { display: block; margin-top: 16px; font-family: var(--serif); font-style: italic; font-size: 1.05rem; color: var(--paper-2); }
+    .wu-journey.improved { color: #b7d3a6; }
+    .wu-journey.dipped { color: var(--e-sad); }
+
+    .wu-stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 20px 0 18px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .wu-stat { padding: 14px 0; }
+    .wu-stat + .wu-stat { padding-left: 16px; border-left: 1px solid var(--line); }
+    .wu-stat b { display: block; font-family: var(--serif); font-weight: 500; font-size: 1.45rem; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+    .wu-stat span { font-size: 0.72rem; color: var(--paper-3); }
+
+    .wu-mix { margin-bottom: 20px; }
+    .wu-mix-bar { display: flex; gap: 3px; height: 10px; border-radius: 6px; overflow: hidden; }
+    .wu-seg { display: block; height: 100%; min-width: 4px; border-radius: 3px; }
+    .wu-mix-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; }
+    .wu-legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--paper-2); text-transform: capitalize; }
+    .wu-legend-item i { width: 7px; height: 7px; border-radius: 50%; }
+    .wu-legend-item b { color: var(--paper-3); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+    .wu-note-wrap { background: var(--tile); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; margin-bottom: 20px; }
+    .wu-buddy { font-size: 0.76rem; font-weight: 600; color: var(--clay-hi); margin-bottom: 6px; }
+    .wu-note { font-family: var(--serif); font-size: 1.08rem; line-height: 1.55; color: var(--paper); font-variation-settings: "opsz" 18; }
+    .wu-note.loading { color: var(--paper-3); font-style: italic; animation: breathe 1.6s ease-in-out infinite; }
+    @keyframes breathe { 50% { opacity: 0.45; } }
+    .wu-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+    /* ── Narrow screens (full pass on Day 13) ────────────────── */
+    @media (max-width: 860px) {
+      body { grid-template-rows: 58px 1fr 80px; }
+      .mood-strip, .with-buddy { display: none; }
+      .stage, .stage:has(.chat-panel.open) { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      .chat-panel { position: fixed; inset: 58px 10px 86px; z-index: 50; }
+      .dock-btn { width: 46px; height: 46px; }
+      .session-btn { height: 46px; padding: 0 18px; }
     }
-    .wu-journey.improved { border-color: rgba(91,168,91,0.45); color: #7cc47c; background: rgba(91,168,91,0.08); }
-    .wu-journey.dipped   { border-color: rgba(106,176,245,0.4); color: var(--e-sad); background: rgba(106,176,245,0.07); }
-
-    .wu-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-bottom: 1rem; }
-    .wu-stat {
-      text-align: center; padding: 0.55rem 0.25rem; border-radius: 12px;
-      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06);
-    }
-    .wu-stat b { display: block; font-family: var(--font-display); font-size: 1rem; color: var(--text-primary); font-variant-numeric: tabular-nums; }
-    .wu-stat span { font-family: var(--font-mono); font-size: 0.6rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
-
-    .wu-mix { margin-bottom: 1.1rem; }
-    .wu-mix-bar { display: flex; gap: 2px; height: 8px; border-radius: 6px; overflow: hidden; background: rgba(255,255,255,0.05); }
-    .wu-seg { display: block; height: 100%; min-width: 3px; }
-    .wu-mix-legend { display: flex; flex-wrap: wrap; gap: 0.35rem 0.8rem; margin-top: 0.5rem; }
-    .wu-legend-item { display: flex; align-items: center; gap: 0.3rem; font-family: var(--font-mono); font-size: 0.62rem; color: var(--text-secondary); text-transform: capitalize; }
-    .wu-legend-item i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-    .wu-legend-item b { color: var(--text-muted); font-weight: 400; }
-
-    .wu-note-wrap {
-      border-left: 2px solid var(--accent); padding: 0.2rem 0 0.2rem 0.9rem; margin-bottom: 1.25rem;
-    }
-    .wu-buddy { font-family: var(--font-mono); font-size: 0.65rem; color: var(--accent); margin-bottom: 0.3rem; }
-    .wu-note { font-family: var(--font-serif); font-size: 1.05rem; line-height: 1.5; color: var(--text-primary); }
-    .wu-note.loading { color: var(--text-muted); font-style: italic; animation: wuPulse 1.4s ease-in-out infinite; }
-    @keyframes wuPulse { 50% { opacity: 0.5; } }
-
-    .wu-actions { display: flex; gap: 0.6rem; justify-content: flex-end; }
-    .wu-btn {
-      font-family: var(--font-mono); font-size: 0.72rem;
-      padding: 0.5rem 1.05rem; border-radius: 20px; cursor: pointer; transition: all 0.2s;
-      border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: var(--text-secondary);
-    }
-    .wu-btn:hover { color: var(--text-primary); border-color: rgba(255,255,255,0.25); }
-    .wu-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--ink); }
-    .wu-btn.primary:hover { opacity: 0.88; }
-    .wu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
   </style>
 </head>
 <body>
 
-<!-- Ambient background -->
-<div class="bg-canvas">
-  <div class="bg-orb bg-orb--a"></div>
-  <div class="bg-orb bg-orb--b"></div>
-  <div class="bg-orb bg-orb--c"></div>
-  <div class="bg-noise"></div>
-</div>
-
-<!-- ── Header ── -->
-<header class="app-header">
-  <div class="header-left">
-    <div class="logo">
-      <span class="logo-icon">◎</span>
-      <span class="logo-text">EmotionEcho</span>
-    </div>
-    <span id="buddyLabel"></span>
-    <div class="trail-wrap" id="emotionTrail"></div>
+<!-- ── Top bar ── -->
+<header class="topbar">
+  <div class="topbar-left">
+    <span class="wordmark">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="3.2" fill="var(--clay)"/>
+        <path d="M6.6 6.6a7.6 7.6 0 0 0 0 10.8M17.4 6.6a7.6 7.6 0 0 1 0 10.8" stroke="var(--paper)" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M3.4 3.6a12 12 0 0 0 0 16.8M20.6 3.6a12 12 0 0 1 0 16.8" stroke="var(--paper)" stroke-opacity=".35" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <span>EmotionEcho</span>
+    </span>
+    <span class="with-buddy">with <b id="buddyLabel">Sam</b></span>
   </div>
-  <div class="header-right">
-    <button class="voice-btn on" id="voiceBtn" title="Sam speaks replies aloud — click to mute">🔊</button>
-    <div class="status-pill">
-      <div class="status-dot" id="statusDot"></div>
-      <span id="statusText">Offline</span>
-    </div>
-    <button class="session-btn start" id="sessionBtn">Start Session</button>
+
+  <div class="mood-strip" title="Your recent mood reads">
+    <span class="eyebrow">Mood</span>
+    <div class="trail" id="emotionTrail"></div>
+  </div>
+
+  <div class="status" role="status">
+    <span class="status-dot" id="statusDot"></span>
+    <span id="statusText">Connecting…</span>
   </div>
 </header>
 
-<!-- ── Main call area ── -->
-<main class="call-area">
+<!-- ── Stage ── -->
+<main class="stage">
 
-  <!-- User camera -->
-  <div class="user-side">
+  <!-- You -->
+  <section class="tile tile--you" aria-label="Your camera">
     <video id="videoEl" autoplay muted playsinline></video>
-    <div class="no-camera" id="noCameraMsg">
-      <div class="no-camera-icon">📷</div>
-      <span>Camera off</span>
+    <div class="camera-off" id="noCameraMsg">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15.5 9.5 21 6.5v11l-5.5-3"/><rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M3 3l18 18"/>
+      </svg>
+      <p id="noCameraText">Your camera is off. Start a session so your buddy can see how you're doing.</p>
     </div>
 
-    <!-- Sensing toggles -->
-    <div class="sensing-controls" id="sensingControls" style="display:none">
-      <button class="sense-btn on" id="faceBtn">👁 Face</button>
-      <button class="sense-btn on" id="audioBtn">🎙 Audio</button>
-      <span class="sense-btn" id="intervalLabel" style="cursor:default">Every 10s</span>
-    </div>
-
-    <!-- Emotion pill -->
-    <div class="emotion-pill" id="emotionPill" style="display:none">
-      <span class="e-glyph" id="pillGlyph">😐</span>
-      <span class="e-label" id="pillLabel">neutral</span>
-      <span class="e-conf"  id="pillConf">—</span>
-    </div>
-
-    <!-- Latency -->
-    <div class="latency-badge" id="latencyBadge" style="display:none"></div>
-
-    <div class="user-label" id="userName">You</div>
-  </div>
-
-  <!-- Sam's avatar -->
-  <div class="sam-side">
-    <div class="avatar-wrap" id="avatarContainer"></div>
-    <div class="sam-label" id="samLabel">Sam</div>
-    <div class="sam-emotion-label" id="samEmotionLabel" style="display:none"></div>
-    <div class="sam-speaking" id="samSpeaking">
-      <div class="speak-bar"></div>
-      <div class="speak-bar"></div>
-      <div class="speak-bar"></div>
-    </div>
-  </div>
-
-  <!-- ── Floating chat panel ── -->
-  <div class="chat-panel" id="chatPanel">
-
-    <!-- Toggle bar -->
-    <div class="chat-toggle" id="chatToggle">
-      <div class="chat-toggle-left">
-        <span>💬</span>
-        <span>Conversation</span>
-        <div class="chat-unread" id="chatUnread">0</div>
+    <div class="tile-top">
+      <div id="sensingControls" style="display:none">
+        <span class="chip" id="intervalLabel">Reading every 10s</span>
       </div>
-      <span class="chat-chevron">▲</span>
+      <span class="chip latency" id="latencyBadge" style="display:none"></span>
     </div>
 
-    <!-- Emotion ribbon -->
-    <div class="emotion-ribbon" id="emotionRibbon"></div>
+    <div class="nametag">
+      <span class="who" id="userName">You</span>
+      <span class="mood-chip" id="emotionPill" style="display:none">
+        <span class="mood-dot" id="pillGlyph" data-e="neutral"></span>
+        <span class="label" id="pillLabel">neutral</span>
+        <span class="conf" id="pillConf"></span>
+      </span>
+    </div>
+  </section>
 
-    <!-- Messages -->
+  <!-- Buddy -->
+  <section class="tile tile--buddy" aria-label="Your buddy">
+    <div class="avatar-wrap"><div id="avatarContainer"></div></div>
+    <div class="nametag">
+      <span class="who" id="samLabel">Sam</span>
+      <span class="buddy-line" id="samEmotionLabel" style="display:none"></span>
+      <span class="speaking" id="samSpeaking" aria-hidden="true"><i></i><i></i><i></i></span>
+    </div>
+  </section>
+
+  <!-- Chat drawer -->
+  <aside class="chat-panel" id="chatPanel" aria-label="Conversation">
+    <div class="chat-head">
+      <div>
+        <h2>Conversation</h2>
+        <div class="emotion-ribbon" id="emotionRibbon"></div>
+      </div>
+      <button class="icon-btn" id="chatClose" type="button" aria-label="Close conversation">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+
     <div class="chat-messages" id="chatMessages">
       <div class="typing-bubble" id="typingBubble">
-        <div class="typing-dot"></div>
-        <div class="typing-dot"></div>
-        <div class="typing-dot"></div>
+        <div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>
       </div>
     </div>
 
-    <!-- Input -->
     <div class="chat-input-row">
-      <input
-        class="chat-input"
-        id="chatInput"
-        type="text"
-        placeholder="Say something…"
-        autocomplete="off"
-        disabled
-      />
-      <button class="send-btn" id="sendBtn" disabled>↑</button>
+      <input class="chat-input" id="chatInput" type="text" placeholder="Say what's on your mind…" autocomplete="off" disabled/>
+      <button class="send-btn" id="sendBtn" type="button" aria-label="Send" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+      </button>
     </div>
-
-  </div>
-
+  </aside>
 </main>
 
-<!-- ── Day 10: session wrap-up card ── -->
+<!-- ── Dock ── -->
+<nav class="dock" aria-label="Call controls">
+  <button class="dock-btn on" id="audioBtn" type="button" data-tip="Voice sensing" aria-label="Voice sensing">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+    <span class="slash"></span>
+  </button>
+  <button class="dock-btn on" id="faceBtn" type="button" data-tip="Face sensing" aria-label="Face sensing">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 9.5 21 6.5v11l-5.5-3"/><rect x="2.5" y="6" width="13" height="12" rx="3"/></svg>
+    <span class="slash"></span>
+  </button>
+  <button class="dock-btn on" id="voiceBtn" type="button" data-tip="Sam speaks aloud" aria-label="Sam speaks aloud">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.3a8 8 0 0 1 0 11.4"/></svg>
+    <span class="slash"></span>
+  </button>
+  <button class="dock-btn" id="chatToggle" type="button" data-tip="Conversation" aria-label="Conversation">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.5c0 3.9-3.6 7-8 7-1.2 0-2.3-.2-3.3-.6L4 20l1.2-3.6A6.6 6.6 0 0 1 4 12.5c0-3.9 3.6-7 8-7s8 3.1 8 7z"/></svg>
+    <span class="chat-unread" id="chatUnread">0</span>
+  </button>
+  <span class="dock-sep" aria-hidden="true"></span>
+  <button class="session-btn start" id="sessionBtn" type="button">Start session</button>
+</nav>
+
+<!-- ── Session wrap-up ── -->
 <div class="wrapup-overlay" id="wrapupOverlay" aria-hidden="true">
   <div class="wrapup-card" role="dialog" aria-modal="true" aria-labelledby="wuTitle">
     <div class="wu-head">
-      <span class="wu-title" id="wuTitle">Session wrap-up</span>
+      <span class="wu-title" id="wuTitle">That was a good one.</span>
       <span class="wu-date" id="wuDate"></span>
     </div>
 
     <div class="wu-arc" id="wuArc">
       <div class="wu-mood">
-        <span class="wu-mood-cap">Started</span>
-        <span class="wu-mood-glyph" id="wuStartGlyph">—</span>
-        <span class="wu-mood-label" id="wuStartLabel"></span>
+        <span class="wu-disc" id="wuStartGlyph"></span>
+        <span class="wu-mood-text"><span class="wu-mood-cap">Started</span><span class="wu-mood-label" id="wuStartLabel"></span></span>
       </div>
-      <span class="wu-arrow">→</span>
+      <span class="wu-arrow" aria-hidden="true"></span>
       <div class="wu-mood">
-        <span class="wu-mood-cap">Ended</span>
-        <span class="wu-mood-glyph" id="wuEndGlyph">—</span>
-        <span class="wu-mood-label" id="wuEndLabel"></span>
+        <span class="wu-disc" id="wuEndGlyph"></span>
+        <span class="wu-mood-text"><span class="wu-mood-cap">Ended</span><span class="wu-mood-label" id="wuEndLabel"></span></span>
       </div>
     </div>
     <span class="wu-journey" id="wuJourney"></span>
 
     <div class="wu-stats">
-      <div class="wu-stat"><b id="wuDuration">0s</b><span>Time</span></div>
-      <div class="wu-stat"><b id="wuMessages">0</b><span>Messages</span></div>
-      <div class="wu-stat"><b id="wuScans">0</b><span>Mood reads</span></div>
+      <div class="wu-stat"><b id="wuDuration">0s</b><span>together</span></div>
+      <div class="wu-stat"><b id="wuMessages">0</b><span>messages</span></div>
+      <div class="wu-stat"><b id="wuScans">0</b><span>mood reads</span></div>
     </div>
 
     <div class="wu-mix" id="wuMix">
@@ -661,22 +444,20 @@
     </div>
 
     <div class="wu-actions">
-      <button class="wu-btn" id="wuClose" type="button">Close</button>
-      <button class="wu-btn primary" id="wuNew" type="button">Start new session</button>
+      <button class="btn" id="wuClose" type="button">Close</button>
+      <button class="btn btn-primary" id="wuNew" type="button">Start another</button>
     </div>
   </div>
 </div>
 
-<!-- Scripts -->
-<script src="js/config.js?v=11c"></script>
-<script src="js/session.js?v=11c"></script>
-<script src="js/avatar.js?v=11c"></script>
-<script src="js/voice.js?v=11c"></script>
-<script src="js/ui.js?v=11c"></script>
-<script src="js/emotion.js?v=11c"></script>
-<script src="js/chat.js?v=11c"></script>
-<script src="js/analytics.js?v=11c"></script>
-<script src="js/app.js?v=11c"></script>
-
+<script src="js/config.js?v=12"></script>
+<script src="js/session.js?v=12"></script>
+<script src="js/avatar.js?v=12"></script>
+<script src="js/voice.js?v=12"></script>
+<script src="js/ui.js?v=12"></script>
+<script src="js/emotion.js?v=12"></script>
+<script src="js/chat.js?v=12"></script>
+<script src="js/analytics.js?v=12"></script>
+<script src="js/app.js?v=12"></script>
 </body>
 </html>

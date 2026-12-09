@@ -96,10 +96,11 @@ async def chat_message(request: ChatRequest):
 
     return JSONResponse(content={
         "reply": reply,
+        # No mood reads yet (camera off / chat-only): don't present defaults as measurements.
         "emotion_context": {
-            "current": current_emotion,
+            "current": current_emotion if session.emotion_history else None,
             "previous": previous_emotion,
-            "trend": trend,
+            "trend": trend if session.emotion_history else None,
         },
         "feeling_better": feeling_better,
     })

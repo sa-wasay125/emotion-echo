@@ -3,418 +3,224 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EmotionEcho — Welcome</title>
+  <title>Welcome · EmotionEcho</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/main.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..700,0..100;1,9..144,300..700,0..100&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/theme.css?v=12" />
   <style>
-    body { overflow: auto; display: flex; flex-direction: column; min-height: 100vh; }
-
-    .ob-wrap {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 2rem;
-      position: relative;
-      z-index: 1;
+    body {
+      min-height: 100vh; display: grid; place-items: center; padding: 32px 16px;
+      background:
+        radial-gradient(70% 60% at 85% 110%, rgba(217,135,92,0.13), transparent 60%),
+        radial-gradient(50% 45% at 0% 0%, rgba(239,230,214,0.05), transparent 60%),
+        var(--ink);
     }
+    .ob { width: 100%; max-width: 520px; }
+    .ob-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 40px; }
+    .progress { display: flex; gap: 6px; }
+    .ob-dot { width: 22px; height: 3px; border-radius: 3px; background: var(--line-2); transition: background 0.4s, width 0.4s var(--ease); }
+    .ob-dot.active { width: 38px; background: var(--clay); }
+    .ob-dot.done { background: rgba(217,135,92,0.45); }
 
-    /* ── Steps container ── */
-    .ob-card {
-      width: 100%;
-      max-width: 480px;
-      background: rgba(22, 20, 25, 0.85);
-      border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 24px;
-      backdrop-filter: blur(32px);
-      padding: 2.5rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1.5rem;
-    }
-
-    .ob-logo {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 1.1rem;
-      color: var(--text-primary);
-      margin-bottom: 0.5rem;
-    }
-    .ob-logo-icon {
-      color: var(--accent);
-      font-size: 1.4rem;
-      animation: logoSpin 8s linear infinite;
-    }
-
-    .ob-step { display: none; flex-direction: column; gap: 1.25rem; }
-    .ob-step.active { display: flex; animation: fadeUp 0.4s var(--ease-out-expo) both; }
-
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(16px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
+    .ob-step { display: none; }
+    .ob-step.active { display: block; animation: enter 0.55s var(--ease) both; }
+    @keyframes enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
     .ob-title {
-      font-family: var(--font-serif);
-      font-size: 1.75rem;
-      color: var(--text-primary);
-      line-height: 1.2;
+      font-family: var(--serif); font-weight: 420; font-size: clamp(2.3rem, 6vw, 3.1rem);
+      line-height: 1.04; letter-spacing: -0.025em; font-variation-settings: "SOFT" 50, "opsz" 120;
     }
-    .ob-title em {
-      color: var(--accent);
-      font-style: italic;
-    }
-    .ob-subtitle {
-      font-size: 0.88rem;
-      color: var(--text-secondary);
-      line-height: 1.6;
-    }
+    .ob-title em { font-style: italic; color: var(--clay-hi); font-weight: 380; }
+    .ob-subtitle { margin-top: 16px; color: var(--paper-2); font-size: 1.02rem; line-height: 1.6; max-width: 44ch; }
 
-    /* ── Input ── */
-    .ob-input-wrap { display: flex; flex-direction: column; gap: 0.4rem; }
-    .ob-label {
-      font-family: var(--font-mono);
-      font-size: 0.68rem;
-      letter-spacing: 0.12em;
-      color: var(--text-muted);
-    }
+    .features { list-style: none; margin: 34px 0 36px; border-top: 1px solid var(--line); }
+    .features li { display: flex; gap: 16px; align-items: flex-start; padding: 16px 0; border-bottom: 1px solid var(--line); }
+    .features svg { width: 22px; height: 22px; color: var(--clay); flex-shrink: 0; margin-top: 1px; }
+    .features b { display: block; font-weight: 600; font-size: 0.96rem; }
+    .features span { color: var(--paper-3); font-size: 0.9rem; line-height: 1.5; }
+
+    .actions { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: 12px; margin-top: 32px; }
+    .actions .btn-primary { min-width: 170px; }
+    .link-btn { background: none; border: none; color: var(--paper-3); cursor: pointer; font-weight: 600; font-size: 0.9rem; padding: 8px 4px; }
+    .link-btn:hover { color: var(--paper); }
+
+    .field { margin-top: 34px; }
+    .field label { display: block; margin-bottom: 10px; }
     .ob-input {
-      background: rgba(255,255,255,0.05);
-      border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 12px;
-      padding: 0.85rem 1rem;
-      color: var(--text-primary);
-      font-family: var(--font-display);
-      font-size: 1rem;
-      outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
-      width: 100%;
+      width: 100%; background: transparent; border: none; border-bottom: 1.5px solid var(--line-2);
+      color: var(--paper); font-family: var(--serif); font-size: 1.9rem; padding: 6px 0 10px; outline: none;
+      transition: border-color 0.25s;
     }
-    .ob-input::placeholder { color: var(--text-muted); }
-    .ob-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(201,169,110,0.12);
-    }
+    .ob-input::placeholder { color: rgba(239,230,214,0.2); }
+    .ob-input:focus { border-color: var(--clay); }
+    .hint { margin-top: 10px; color: var(--paper-3); font-size: 0.85rem; }
 
-    /* ── Avatar grid ── */
-    .avatar-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 0.75rem;
-    }
+    .avatar-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 30px; }
     .avatar-card {
-      background: rgba(255,255,255,0.04);
-      border: 2px solid rgba(255,255,255,0.08);
-      border-radius: 16px;
-      padding: 1rem 0.75rem;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 0.5rem;
-      cursor: pointer;
+      position: relative; padding: 16px 14px 14px; border-radius: var(--r-md); cursor: pointer;
+      background: var(--tile); border: 1px solid var(--line); text-align: left;
       transition: border-color 0.2s, background 0.2s, transform 0.15s;
-      text-align: center;
     }
-    .avatar-card:hover {
-      border-color: rgba(201,169,110,0.4);
-      background: rgba(201,169,110,0.06);
-      transform: translateY(-2px);
+    .avatar-card:hover { background: var(--tile-2); }
+    .avatar-card.selected { border-color: var(--c); background: color-mix(in srgb, var(--c) 9%, var(--tile)); }
+    .avatar-card.selected::after {
+      content: ""; position: absolute; top: 12px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--c);
     }
-    .avatar-card.selected {
-      border-color: var(--accent);
-      background: rgba(201,169,110,0.1);
-      box-shadow: 0 0 0 4px rgba(201,169,110,0.1);
+    .monogram {
+      width: 38px; height: 38px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+      background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c);
+      font-family: var(--serif); font-size: 1.15rem; font-weight: 560; margin-bottom: 12px;
     }
-    .avatar-emoji { font-size: 2rem; line-height: 1; }
-    .avatar-name {
-      font-size: 0.8rem;
-      font-weight: 600;
-      color: var(--text-primary);
-      font-family: var(--font-display);
-    }
-    .avatar-vibe {
-      font-size: 0.68rem;
-      color: var(--text-muted);
-      font-family: var(--font-mono);
-    }
+    .avatar-name { font-weight: 700; font-size: 0.98rem; }
+    .avatar-vibe { color: var(--paper-3); font-size: 0.82rem; margin-top: 2px; }
 
-    /* ── Step dots ── */
-    .ob-dots {
-      display: flex;
-      gap: 6px;
-      justify-content: center;
-    }
-    .ob-dot {
-      width: 6px; height: 6px;
-      border-radius: 50%;
-      background: var(--text-muted);
-      transition: background 0.2s, width 0.2s;
-    }
-    .ob-dot.active {
-      background: var(--accent);
-      width: 18px;
-      border-radius: 3px;
-    }
+    .summary { margin-top: 32px; display: flex; align-items: center; gap: 16px; padding: 18px; border-radius: var(--r-md); background: var(--tile); border: 1px solid var(--line); }
+    .summary .monogram { width: 52px; height: 52px; font-size: 1.5rem; margin: 0; }
+    .summary-buddy { font-weight: 700; }
+    .summary-vibe { color: var(--paper-3); font-size: 0.88rem; margin-top: 2px; }
+    .fine { margin-top: 18px; color: var(--paper-3); font-size: 0.82rem; line-height: 1.55; }
 
-    /* ── Buttons ── */
-    .ob-btn {
-      width: 100%;
-      padding: 0.9rem;
-      border-radius: 12px;
-      border: none;
-      cursor: pointer;
-      font-family: var(--font-display);
-      font-size: 0.95rem;
-      font-weight: 700;
-      transition: opacity 0.2s, transform 0.15s;
-    }
-    .ob-btn:active { transform: scale(0.98); }
-    .ob-btn-primary {
-      background: var(--accent);
-      color: var(--ink);
-    }
-    .ob-btn-primary:disabled {
-      opacity: 0.35;
-      cursor: not-allowed;
-      transform: none;
-    }
-    .ob-btn-ghost {
-      background: transparent;
-      border: 1px solid rgba(255,255,255,0.1);
-      color: var(--text-secondary);
-    }
-
-    /* ── Welcome step ── */
-    .welcome-icon {
-      font-size: 3.5rem;
-      text-align: center;
-      animation: float 3s ease-in-out infinite;
-    }
-    @keyframes float {
-      0%,100% { transform: translateY(0); }
-      50% { transform: translateY(-8px); }
-    }
-    .welcome-features {
-      display: flex;
-      flex-direction: column;
-      gap: 0.6rem;
-    }
-    .welcome-feature {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      font-size: 0.85rem;
-      color: var(--text-secondary);
-    }
-    .welcome-feature-icon {
-      width: 28px; height: 28px;
-      border-radius: 8px;
-      background: rgba(201,169,110,0.1);
-      border: 1px solid rgba(201,169,110,0.2);
-      display: flex; align-items: center; justify-content: center;
-      font-size: 0.9rem;
-      flex-shrink: 0;
-    }
-
-    /* ── Final step ── */
-    .summary-card {
-      background: rgba(201,169,110,0.06);
-      border: 1px solid rgba(201,169,110,0.2);
-      border-radius: 16px;
-      padding: 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
-    }
-    .summary-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 0.88rem;
-    }
-    .summary-key {
-      color: var(--text-muted);
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-      letter-spacing: 0.1em;
-    }
-    .summary-val {
-      color: var(--text-primary);
-      font-weight: 600;
-    }
-    .summary-avatar-preview {
-      font-size: 1.5rem;
-    }
+    @media (max-width: 520px) { .avatar-grid { grid-template-columns: repeat(2, 1fr); } }
   </style>
 </head>
 <body>
-
-  <!-- Ambient background -->
-  <div class="bg-canvas">
-    <div class="bg-orb bg-orb--a"></div>
-    <div class="bg-orb bg-orb--b"></div>
-    <div class="bg-orb bg-orb--c"></div>
-    <div class="bg-noise"></div>
-  </div>
-
-  <div class="ob-wrap">
-    <div class="ob-card">
-
-      <!-- Logo -->
-      <div class="ob-logo">
-        <span class="ob-logo-icon">◎</span>
+  <main class="ob">
+    <div class="ob-top">
+      <span class="wordmark">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2" fill="var(--clay)"/>
+          <path d="M6.6 6.6a7.6 7.6 0 0 0 0 10.8M17.4 6.6a7.6 7.6 0 0 1 0 10.8" stroke="var(--paper)" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M3.4 3.6a12 12 0 0 0 0 16.8M20.6 3.6a12 12 0 0 1 0 16.8" stroke="var(--paper)" stroke-opacity=".35" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
         <span>EmotionEcho</span>
-      </div>
-
-      <!-- Step dots -->
-      <div class="ob-dots">
+      </span>
+      <div class="progress" aria-hidden="true">
         <div class="ob-dot active" id="dot0"></div>
         <div class="ob-dot" id="dot1"></div>
         <div class="ob-dot" id="dot2"></div>
         <div class="ob-dot" id="dot3"></div>
       </div>
-
-      <!-- ── Step 0: Welcome ── -->
-      <div class="ob-step active" id="step0">
-        <div class="welcome-icon">👋</div>
-        <div>
-          <h1 class="ob-title">Hey there,<br><em>feel understood.</em></h1>
-          <p class="ob-subtitle" style="margin-top:0.5rem">
-            EmotionEcho reads your face and voice in real time, then connects you with an AI buddy who actually gets how you feel.
-          </p>
-        </div>
-        <div class="welcome-features">
-          <div class="welcome-feature">
-            <div class="welcome-feature-icon">👁</div>
-            <span>Reads your facial expressions every 10 seconds</span>
-          </div>
-          <div class="welcome-feature">
-            <div class="welcome-feature-icon">🎙</div>
-            <span>Listens to the tone of your voice</span>
-          </div>
-          <div class="welcome-feature">
-            <div class="welcome-feature-icon">🤝</div>
-            <span>Talks with you until you feel better</span>
-          </div>
-        </div>
-        <button class="ob-btn ob-btn-primary" onclick="goStep(1)">Get Started</button>
-      </div>
-
-      <!-- ── Step 1: Your name ── -->
-      <div class="ob-step" id="step1">
-        <div>
-          <h1 class="ob-title">What should I<br><em>call you?</em></h1>
-          <p class="ob-subtitle" style="margin-top:0.5rem">
-            Your name stays on your device — never shared anywhere.
-          </p>
-        </div>
-        <div class="ob-input-wrap">
-          <label class="ob-label" for="inputName">YOUR NAME</label>
-          <input
-            class="ob-input"
-            id="inputName"
-            type="text"
-            placeholder="e.g. Alex"
-            maxlength="30"
-            autocomplete="off"
-            oninput="validateName()"
-          />
-        </div>
-        <button class="ob-btn ob-btn-primary" id="btnNameNext" onclick="goStep(2)" disabled>Continue</button>
-        <button class="ob-btn ob-btn-ghost" onclick="goStep(0)">Back</button>
-      </div>
-
-      <!-- ── Step 2: Pick your AI buddy ── -->
-      <div class="ob-step" id="step2">
-        <div>
-          <h1 class="ob-title">Pick your<br><em>AI buddy.</em></h1>
-          <p class="ob-subtitle" style="margin-top:0.5rem">
-            This is who you'll be talking to. Each one has a different vibe.
-          </p>
-        </div>
-        <div class="avatar-grid" id="avatarGrid">
-          <!-- populated by JS -->
-        </div>
-        <button class="ob-btn ob-btn-primary" id="btnAvatarNext" onclick="goStep(3)" disabled>Continue</button>
-        <button class="ob-btn ob-btn-ghost" onclick="goStep(1)">Back</button>
-      </div>
-
-      <!-- ── Step 3: Summary + Launch ── -->
-      <div class="ob-step" id="step3">
-        <div class="welcome-icon" id="summaryEmoji">🤝</div>
-        <div>
-          <h1 class="ob-title" id="summaryTitle">Ready to go,<br><em>let's talk.</em></h1>
-          <p class="ob-subtitle" style="margin-top:0.5rem" id="summarySubtitle">
-            Your session is all set up.
-          </p>
-        </div>
-        <div class="summary-card">
-          <div class="summary-row">
-            <span class="summary-key">YOUR NAME</span>
-            <span class="summary-val" id="summaryName">—</span>
-          </div>
-          <div class="summary-row">
-            <span class="summary-key">AI BUDDY</span>
-            <span class="summary-val" id="summaryBuddy">—</span>
-          </div>
-        </div>
-        <button class="ob-btn ob-btn-primary" onclick="launch()">Start talking 🚀</button>
-        <button class="ob-btn ob-btn-ghost" onclick="goStep(2)">Back</button>
-      </div>
-
     </div>
-  </div>
 
-  <script src="js/config.js"></script>
+    <!-- Step 0 · Welcome -->
+    <section class="ob-step active" id="step0">
+      <h1 class="ob-title">Someone to talk to<br><em>who notices.</em></h1>
+      <p class="ob-subtitle">EmotionEcho pays attention to how you look and sound, not just what you type, and a buddy talks it through with you until you feel a little better.</p>
+      <ul class="features">
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          <div><b>Reads your expression</b><span>A quick look through your camera every 10 seconds.</span></div>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2"/></svg>
+          <div><b>Hears your tone</b><span>Your voice adds a second signal, so one look doesn't decide everything.</span></div>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.5c0 3.9-3.6 7-8 7-1.2 0-2.3-.2-3.3-.6L4 20l1.2-3.6A6.6 6.6 0 0 1 4 12.5c0-3.9 3.6-7 8-7s8 3.1 8 7z"/></svg>
+          <div><b>Talks it through</b><span>Your buddy adjusts to how you're doing, and notices when you're feeling better.</span></div>
+        </li>
+      </ul>
+      <div class="actions">
+        <button class="btn btn-primary" onclick="goStep(1)">Get started</button>
+      </div>
+    </section>
+
+    <!-- Step 1 · Name -->
+    <section class="ob-step" id="step1">
+      <h1 class="ob-title">First, what should<br>we <em>call you?</em></h1>
+      <p class="ob-subtitle">Just a first name or nickname. Your buddy will use it when you talk.</p>
+      <div class="field">
+        <label class="eyebrow" for="inputName">Your name</label>
+        <input class="ob-input" id="inputName" type="text" placeholder="Alex" maxlength="24" autocomplete="given-name"
+               oninput="validateName()" onkeydown="if(event.key==='Enter' && !document.getElementById('btnNameNext').disabled) goStep(2)" />
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btnNameNext" onclick="goStep(2)" disabled>Continue</button>
+        <button class="link-btn" onclick="goStep(0)">Back</button>
+      </div>
+    </section>
+
+    <!-- Step 2 · Buddy -->
+    <section class="ob-step" id="step2">
+      <h1 class="ob-title">Who would you like<br><em>to talk to?</em></h1>
+      <p class="ob-subtitle">Each buddy has their own way of talking. You can change this later.</p>
+      <div class="avatar-grid" id="avatarGrid" role="radiogroup" aria-label="Choose a buddy"></div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btnAvatarNext" onclick="goStep(3)" disabled>Continue</button>
+        <button class="link-btn" onclick="goStep(1)">Back</button>
+      </div>
+    </section>
+
+    <!-- Step 3 · Ready -->
+    <section class="ob-step" id="step3">
+      <h1 class="ob-title" id="summaryTitle">All set.</h1>
+      <p class="ob-subtitle" id="summarySubtitle"></p>
+      <div class="summary">
+        <span class="monogram" id="summaryEmoji"></span>
+        <div>
+          <div class="summary-buddy" id="summaryBuddy">—</div>
+          <div class="summary-vibe" id="summaryName">—</div>
+        </div>
+      </div>
+      <p class="fine">Your camera and mic are only used while a session is running. EmotionEcho is a companion, not a therapist. If you're in crisis, please contact a local crisis line or someone you trust.</p>
+      <div class="actions">
+        <button class="btn btn-primary" onclick="launch()">Start talking</button>
+        <button class="link-btn" onclick="goStep(2)">Back</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/config.js?v=12"></script>
   <script>
-    /* ── Avatar definitions ── */
+    /* ── Buddies (emoji kept in storage for older pages; UI uses monograms) ── */
     const AVATARS = [
-      { id: 'max',   emoji: '😎', name: 'Max',   vibe: 'chill & real' },
-      { id: 'sam',   emoji: '🤝', name: 'Sam',   vibe: 'warm & steady' },
-      { id: 'leo',   emoji: '🔥', name: 'Leo',   vibe: 'bold & honest' },
-      { id: 'mia',   emoji: '💙', name: 'Mia',   vibe: 'calm & gentle' },
-      { id: 'jay',   emoji: '⚡', name: 'Jay',   vibe: 'energetic & fun' },
-      { id: 'ava',   emoji: '🌿', name: 'Ava',   vibe: 'wise & caring' },
+      { id: 'max', emoji: '😎', name: 'Max', vibe: 'chill & real',     color: '#d9875c' },
+      { id: 'sam', emoji: '🤝', name: 'Sam', vibe: 'warm & steady',    color: '#c9a46a' },
+      { id: 'leo', emoji: '🔥', name: 'Leo', vibe: 'bold & honest',    color: '#cf6b55' },
+      { id: 'mia', emoji: '💙', name: 'Mia', vibe: 'calm & gentle',    color: '#7fa3c7' },
+      { id: 'jay', emoji: '⚡', name: 'Jay', vibe: 'energetic & fun',  color: '#d9b44a' },
+      { id: 'ava', emoji: '🌿', name: 'Ava', vibe: 'wise & caring',    color: '#8fae7e' },
     ];
 
     let currentStep = 0;
     let selectedAvatar = null;
 
-    /* ── Render avatar grid ── */
     const grid = document.getElementById('avatarGrid');
     AVATARS.forEach(av => {
-      const card = document.createElement('div');
+      const card = document.createElement('button');
+      card.type = 'button';
       card.className = 'avatar-card';
       card.dataset.id = av.id;
+      card.setAttribute('role', 'radio');
+      card.setAttribute('aria-checked', 'false');
+      card.style.setProperty('--c', av.color);
       card.innerHTML = `
-        <div class="avatar-emoji">${av.emoji}</div>
+        <span class="monogram">${av.name[0]}</span>
         <div class="avatar-name">${av.name}</div>
-        <div class="avatar-vibe">${av.vibe}</div>
-      `;
+        <div class="avatar-vibe">${av.vibe}</div>`;
       card.addEventListener('click', () => selectAvatar(av, card));
       grid.appendChild(card);
     });
 
     function selectAvatar(av, card) {
-      document.querySelectorAll('.avatar-card').forEach(c => c.classList.remove('selected'));
+      document.querySelectorAll('.avatar-card').forEach(c => { c.classList.remove('selected'); c.setAttribute('aria-checked', 'false'); });
       card.classList.add('selected');
+      card.setAttribute('aria-checked', 'true');
       selectedAvatar = av;
       document.getElementById('btnAvatarNext').disabled = false;
     }
 
-    /* ── Step navigation ── */
     function goStep(n) {
       document.getElementById('step' + currentStep).classList.remove('active');
-      document.getElementById('dot' + currentStep).classList.remove('active');
       currentStep = n;
       document.getElementById('step' + n).classList.add('active');
-      document.getElementById('dot' + n).classList.add('active');
-
+      for (let i = 0; i < 4; i++) {
+        const d = document.getElementById('dot' + i);
+        d.classList.toggle('active', i === n);
+        d.classList.toggle('done', i < n);
+      }
+      if (n === 1) setTimeout(() => document.getElementById('inputName').focus(), 50);
       if (n === 3) buildSummary();
     }
 
@@ -425,31 +231,28 @@
 
     function buildSummary() {
       const name = document.getElementById('inputName').value.trim();
-      document.getElementById('summaryEmoji').textContent = selectedAvatar.emoji;
-      document.getElementById('summaryName').textContent = name;
-      document.getElementById('summaryBuddy').textContent = selectedAvatar.name + ' · ' + selectedAvatar.vibe;
       // textContent, not innerHTML: names with < or & must render as typed
       const title = document.getElementById('summaryTitle');
       const em = document.createElement('em');
       em.textContent = name + '.';
       title.replaceChildren('All set, ', em);
       document.getElementById('summarySubtitle').textContent =
-        `${selectedAvatar.name} is ready to listen whenever you are.`;
+        `${selectedAvatar.name} will be there when you start a session. Talk as much or as little as you like.`;
+      const mono = document.getElementById('summaryEmoji');
+      mono.textContent = selectedAvatar.name[0];
+      mono.style.setProperty('--c', selectedAvatar.color);
+      document.getElementById('summaryBuddy').textContent = selectedAvatar.name;
+      document.getElementById('summaryName').textContent = selectedAvatar.vibe;
     }
 
-    /* ── Launch ── */
     function launch() {
       const name = document.getElementById('inputName').value.trim();
-
-      // Save to localStorage
       localStorage.setItem('ee_user_name', name);
       localStorage.setItem('ee_avatar_id', selectedAvatar.id);
       localStorage.setItem('ee_avatar_emoji', selectedAvatar.emoji);
       localStorage.setItem('ee_avatar_name', selectedAvatar.name);
       localStorage.setItem('ee_avatar_vibe', selectedAvatar.vibe);
       localStorage.setItem('ee_onboarding_done', 'true');
-
-      // Go to main app
       window.location.href = 'index.html';
     }
   </script>

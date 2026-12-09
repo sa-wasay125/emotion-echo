@@ -10,16 +10,17 @@
 const Avatar = (() => {
 
   const EXPRESSIONS = {
-    neutral:   { brow: 0,   mouth: 'slight',  eyes: 'open',    color: '#7C6FCD' },
-    happy:     { brow: -4,  mouth: 'smile',   eyes: 'squint',  color: '#C9A96E' },
-    sad:       { brow: 6,   mouth: 'frown',   eyes: 'droop',   color: '#5B8DD9' },
-    angry:     { brow: 10,  mouth: 'flat',    eyes: 'narrow',  color: '#D95B5B' },
-    fearful:   { brow: 8,   mouth: 'open',    eyes: 'wide',    color: '#9B59B6' },
-    fear:      { brow: 8,   mouth: 'open',    eyes: 'wide',    color: '#9B59B6' },
-    surprised: { brow: -8,  mouth: 'open',    eyes: 'wide',    color: '#5BA85B' },
-    surprise:  { brow: -8,  mouth: 'open',    eyes: 'wide',    color: '#5BA85B' },
-    disgusted: { brow: 4,   mouth: 'grimace', eyes: 'narrow',  color: '#8B7355' },
-    disgust:   { brow: 4,   mouth: 'grimace', eyes: 'narrow',  color: '#8B7355' },
+    // Ring colours match the theme's muted emotion palette (css/theme.css)
+    neutral:   { brow: 0,   mouth: 'slight',  eyes: 'open',    color: '#a39b8d' },
+    happy:     { brow: -4,  mouth: 'smile',   eyes: 'squint',  color: '#e0b252' },
+    sad:       { brow: 6,   mouth: 'frown',   eyes: 'droop',   color: '#7fa3c7' },
+    angry:     { brow: 10,  mouth: 'flat',    eyes: 'narrow',  color: '#cf6b55' },
+    fearful:   { brow: 8,   mouth: 'open',    eyes: 'wide',    color: '#a690c4' },
+    fear:      { brow: 8,   mouth: 'open',    eyes: 'wide',    color: '#a690c4' },
+    surprised: { brow: -8,  mouth: 'open',    eyes: 'wide',    color: '#e39a5b' },
+    surprise:  { brow: -8,  mouth: 'open',    eyes: 'wide',    color: '#e39a5b' },
+    disgusted: { brow: 4,   mouth: 'grimace', eyes: 'narrow',  color: '#8fae7e' },
+    disgust:   { brow: 4,   mouth: 'grimace', eyes: 'narrow',  color: '#8fae7e' },
   };
 
   let currentExpression = 'neutral';
@@ -29,10 +30,10 @@ const Avatar = (() => {
   let talkInterval      = null;
   let blinkInterval     = null;
 
-  function buildSVG(avatarEmoji) {
+  function buildSVG() {
     return `
     <svg id="avatarSVG" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"
-         style="width:100%;height:100%;max-width:320px;max-height:320px;">
+         style="width:100%;height:100%;">
 
       <style>
         #avatarSVG { animation: eeBreathe 4.2s ease-in-out infinite; }
@@ -50,7 +51,9 @@ const Avatar = (() => {
         #eyeL, #eyeR  { transition: ry .35s ease; }
         #pupilL, #pupilR { transition: cx .7s ease, cy .5s ease; }
         @keyframes eeBreathe { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-1.6%)} }
-        @keyframes eeGlow    { 0%,100%{opacity:.38} 50%{opacity:.68} }
+        @keyframes eeGlow    { 0%,100%{opacity:.45} 50%{opacity:.8} }
+        .ee-accent { stroke: var(--buddy, #d9875c); }
+        .ee-accent-fill { fill: var(--buddy, #d9875c); }
         @keyframes eePop     { 0%{transform:scale(1)} 42%{transform:scale(1.06)} 100%{transform:scale(1)} }
         @media (prefers-reduced-motion: reduce) {
           #avatarSVG, #avatarGlow, #faceGroup.pop { animation: none !important; }
@@ -59,53 +62,49 @@ const Avatar = (() => {
 
       <defs>
         <radialGradient id="faceGrad" cx="40%" cy="35%">
-          <stop offset="0%" stop-color="#2A2540"/>
-          <stop offset="100%" stop-color="#1A1828"/>
+          <stop offset="0%" stop-color="#332c25"/>
+          <stop offset="100%" stop-color="#211d18"/>
         </radialGradient>
       </defs>
 
       <!-- Glow ring (reacts to emotion colour) -->
       <circle id="avatarGlow" cx="100" cy="100" r="88"
-        fill="none" stroke="#7C6FCD" stroke-width="3" opacity="0.4"/>
+        fill="none" stroke="#a39b8d" stroke-width="2" opacity="0.5"/>
 
       <g id="faceGroup">
         <!-- Face base -->
-        <circle id="avatarFace" cx="100" cy="100" r="80" fill="url(#faceGrad)" />
+        <circle id="avatarFace" cx="100" cy="100" r="80" fill="url(#faceGrad)" stroke="rgba(239,230,214,0.08)" stroke-width="1"/>
 
         <!-- Left eye -->
-        <ellipse id="eyeL" cx="72" cy="90" rx="14" ry="16"
-          fill="#1E1C2E" stroke="#7C6FCD" stroke-width="1.5"/>
-        <circle id="pupilL" cx="72" cy="90" r="7" fill="#C9A96E"/>
-        <circle cx="75" cy="87" r="2.5" fill="white" opacity="0.8"/>
-        <rect id="lidL" x="58" y="74" width="28" height="0" fill="#1A1828" rx="4"/>
+        <ellipse id="eyeL" cx="72" cy="90" rx="11" ry="16" fill="#efe6d6"/>
+        <circle id="pupilL" cx="72" cy="91" r="5.5" fill="#1a1612"/>
+        <circle cx="74" cy="88.5" r="1.7" fill="#efe6d6"/>
+        <rect id="lidL" x="58" y="74" width="28" height="0" fill="#2a241e" rx="4"/>
 
         <!-- Right eye -->
-        <ellipse id="eyeR" cx="128" cy="90" rx="14" ry="16"
-          fill="#1E1C2E" stroke="#7C6FCD" stroke-width="1.5"/>
-        <circle id="pupilR" cx="128" cy="90" r="7" fill="#C9A96E"/>
-        <circle cx="131" cy="87" r="2.5" fill="white" opacity="0.8"/>
-        <rect id="lidR" x="114" y="74" width="28" height="0" fill="#1A1828" rx="4"/>
+        <ellipse id="eyeR" cx="128" cy="90" rx="11" ry="16" fill="#efe6d6"/>
+        <circle id="pupilR" cx="128" cy="91" r="5.5" fill="#1a1612"/>
+        <circle cx="130" cy="88.5" r="1.7" fill="#efe6d6"/>
+        <rect id="lidR" x="114" y="74" width="28" height="0" fill="#2a241e" rx="4"/>
 
         <!-- Brows -->
         <path id="browL" d="M 56 72 Q 72 66 86 70"
-          stroke="#C9A96E" stroke-width="3" fill="none" stroke-linecap="round"/>
+          stroke="#efe6d6" stroke-width="3" fill="none" stroke-linecap="round"/>
         <path id="browR" d="M 114 70 Q 128 66 144 72"
-          stroke="#C9A96E" stroke-width="3" fill="none" stroke-linecap="round"/>
+          stroke="#efe6d6" stroke-width="3" fill="none" stroke-linecap="round"/>
 
         <!-- Mouth -->
         <path id="mouth" d="M 80 130 Q 100 140 120 130"
-          stroke="#C9A96E" stroke-width="3" fill="none" stroke-linecap="round"/>
+          stroke="#efe6d6" stroke-width="3" fill="none" stroke-linecap="round"/>
 
         <!-- Talking dots -->
         <g id="talkDots" opacity="0">
-          <circle cx="88"  cy="152" r="4" fill="#C9A96E" opacity="0.6"/>
-          <circle cx="100" cy="155" r="5" fill="#C9A96E" opacity="0.8"/>
-          <circle cx="112" cy="152" r="4" fill="#C9A96E" opacity="0.6"/>
+          <circle cx="88"  cy="152" r="4" class="ee-accent-fill" opacity="0.6"/>
+          <circle cx="100" cy="155" r="5" class="ee-accent-fill" opacity="0.85"/>
+          <circle cx="112" cy="152" r="4" class="ee-accent-fill" opacity="0.6"/>
         </g>
       </g>
 
-      <!-- Emoji overlay (small, corner) -->
-      <text x="158" y="52" font-size="22" text-anchor="middle" id="avatarEmoji">${avatarEmoji}</text>
     </svg>`;
   }
 
@@ -215,8 +214,7 @@ const Avatar = (() => {
     const container = document.getElementById(containerId);
     if (!container) return;
 
-    const emoji = localStorage.getItem('ee_avatar_emoji') || '🤝';
-    container.innerHTML = buildSVG(emoji);
+    container.innerHTML = buildSVG();
 
     applyExpression('neutral', 1);
     setTimeout(() => startBlinking(), 1000);

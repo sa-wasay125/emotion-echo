@@ -56,13 +56,13 @@ const chatService = (() => {
   }
 
   function updateRibbon(current, trend) {
-    if (!ribbon) return;
-    const trendText = { improving: '↗ improving', worsening: '↘ worsening', stable: '→ stable' };
+    if (!ribbon || !current) return;   // no mood reads yet — nothing honest to show
+    const trendText = { improving: 'lifting', worsening: 'dipping', stable: 'steady' };
     const parts = [];
     if (current) parts.push(current);
     if (trend)   parts.push(trendText[trend] || trend);
     if (parts.length) {
-      ribbon.textContent = 'Now: ' + parts.join('  ');
+      ribbon.textContent = 'Reading you as ' + parts.join(' · ');
       ribbon.classList.add('visible');
     }
   }

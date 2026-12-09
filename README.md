@@ -1,166 +1,243 @@
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f0c29,50:302b63,100:24243e&height=200&section=header&text=EmotionEcho&fontSize=70&fontColor=ffffff&fontAlignY=35&desc=Real-Time%20Multimodal%20Conversational%20AI%20Companion&descAlignY=55&descColor=c9b8ff" />
+<br/>
 
-[![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![Gemini](https://img.shields.io/badge/Gemini_AI-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://deepmind.google/technologies/gemini/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)](https://pytorch.org)
-[![HuggingFace](https://img.shields.io/badge/HuggingFace-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)](https://huggingface.co)
+# EmotionEcho
 
-> **Beyond emotion detection — an agentic AI system that listens,**
-> **understands, and responds like a companion.**
+**A companion that notices how you're feeling, not just what you type.**
+
+EmotionEcho reads your facial expression and the tone of your voice while you talk,<br/>
+and a conversational buddy adjusts to how you're doing until you feel a little better.
+
+<br/>
+
+![Python](https://img.shields.io/badge/Python-3.10+-1d1a16?style=flat-square&logo=python&logoColor=efe6d6&labelColor=12100d)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.104-1d1a16?style=flat-square&logo=fastapi&logoColor=efe6d6&labelColor=12100d)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.x-1d1a16?style=flat-square&logo=pytorch&logoColor=efe6d6&labelColor=12100d)
+![Gemini](https://img.shields.io/badge/Gemini-2.5_Flash-1d1a16?style=flat-square&logo=googlegemini&logoColor=efe6d6&labelColor=12100d)
+![Vanilla JS](https://img.shields.io/badge/Frontend-vanilla_JS-1d1a16?style=flat-square&logo=javascript&logoColor=efe6d6&labelColor=12100d)
+![License](https://img.shields.io/badge/License-MIT-d9875c?style=flat-square&labelColor=12100d)
+
+<br/>
+
+<img src="docs/assets/app-chat.png" alt="EmotionEcho call screen: your tile, your buddy's tile, and the conversation drawer" width="100%"/>
+
+<sub>A session in chat-only mode. With the camera on, the left tile shows your video and a live mood chip.</sub>
 
 </div>
 
----
+<br/>
 
-## 🧠 What is EmotionEcho?
+## Contents
 
-Most emotion AI systems **detect and stop**. EmotionEcho **detects and responds.**
+- [How it works](#how-it-works)
+- [What a session feels like](#what-a-session-feels-like)
+- [Architecture](#architecture)
+- [Getting started](#getting-started)
+- [API](#api)
+- [Project structure](#project-structure)
+- [Roadmap](#roadmap)
+- [Use it responsibly](#use-it-responsibly)
 
-It reads your emotional state in real time through your **face and voice**, fuses
-both signals through a trained **multimodal MLP**, then engages you in a genuine
-empathetic conversation via a **Gemini-powered agent** — adapting its tone and
-strategy dynamically until your emotional state actually improves.
+<br/>
 
-If you're **sad** → it comforts.
-If you're **anxious** → it grounds you.
-If you're **stressed** → it reframes.
-If you're **happy** → it celebrates with you.
+## How it works
 
-This is not a chatbot with emotion labels. This is a **closed-loop agentic
-system** where perception, reasoning, and response work together continuously.
+Every 10 seconds during a session, the browser sends one camera frame (and, if the mic is on, a short audio clip) to the backend. Two models read them, the readings are fused into a single mood, and that mood is passed along with your message to the conversational agent.
 
----
+| Signal | Model | Trained on | Output |
+| :-- | :-- | :-- | :-- |
+| **Face** | Vision Transformer (`google/vit-base-patch16-224`), fine-tuned | FER2013 | 7 emotions |
+| **Voice** | Compact CNN on log-mel spectrograms | RAVDESS | 8 emotions, mapped onto the face labels |
+| **Fusion** | Weighted late fusion: 0.75 face, 0.25 voice | — | one mood with a confidence |
+| **Conversation** | Gemini (`gemini-2.5-flash`, with fallbacks) | — | a reply in your buddy's voice |
 
-## 🏗️ System Architecture
+The pipeline is deliberately cautious, because a wrong read is worse than no read:
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                      EmotionEcho System                          │
-│                                                                 │
-│  ┌──────────────────┐         ┌──────────────────┐             │
-│  │   Webcam Input   │         │  Microphone Input │             │
-│  └────────┬─────────┘         └────────┬──────────┘             │
-│           │                            │                         │
-│           ▼                            ▼                         │
-│  ┌──────────────────┐         ┌──────────────────┐             │
-│  │  Face Emotion    │         │  Audio Emotion    │             │
-│  │  ViT Model       │         │  Wav2Vec2 Model   │             │
-│  │  (google/vit-    │         │  (facebook/       │             │
-│  │  base-patch16)   │         │  wav2vec2-base)   │             │
-│  │                  │         │                   │             │
-│  │  Trained on      │         │  Trained on       │             │
-│  │  FER2013         │         │  RAVDESS          │             │
-│  │  7 emotions      │         │  8 emotions       │             │
-│  │  → probs [7]     │         │  → probs [7]      │             │
-│  └────────┬─────────┘         └────────┬──────────┘             │
-│           │                            │                         │
-│           └──────────────┬─────────────┘                         │
-│                          ▼                                       │
-│              ┌───────────────────────┐                           │
-│              │   Fusion MLP Layer    │                           │
-│              │  Input: [7] + [7] = 14│                           │
-│              │  Hidden: 64 → 32      │                           │
-│              │  Output: 7 emotions   │                           │
-│              │  + confidence score   │                           │
-│              └───────────┬───────────┘                           │
-│                          │                                       │
-│                          ▼                                       │
-│              ┌───────────────────────┐                           │
-│              │    Gemini Agent       │                           │
-│              │  Conversational       │                           │
-│              │  Reasoning Backbone   │                           │
-│              │  + Session Memory     │                           │
-│              │  + Strategy Adaptation│                           │
-│              └───────────┬───────────┘                           │
-│                          │                                       │
-│                          ▼                                       │
-│              ┌───────────────────────┐                           │
-│              │   FastAPI Backend     │                           │
-│              │   REST Endpoints      │                           │
-│              │   Real-time inference │                           │
-│              └───────────────────────┘                           │
-└─────────────────────────────────────────────────────────────────┘
-```
+- **No face, no guess.** If no face is found in the frame, the read is skipped and the mood chip says so, rather than showing a stale or invented emotion.
+- **Silence gate.** Near-silent mic clips are ignored instead of being classified as an emotion.
+- **Matched preprocessing.** Frames are converted to grayscale and cropped to the face so they look like the FER2013 images the model learned from.
+- **Smoothing.** The mood shown is a confidence-weighted blend of the last three reads, and anything below 40% confidence isn't counted.
+- **Words count too.** If you *say* you're struggling or feeling better, that is taken into account alongside what the sensors report.
 
----
+<br/>
 
-## ✨ Key Features
+## What a session feels like
 
-| Feature | Description |
-|--------|-------------|
-| 🎭 **Vision Transformer** | ViT fine-tuned on FER2013 — 7 emotion classes, ~35K images |
-| 🎙️ **Wav2Vec2 Audio** | Speech emotion recognition fine-tuned on RAVDESS — 8 emotional states |
-| 🔀 **Fusion MLP** | Custom neural network combining face + audio probabilities |
-| 🤖 **Gemini Agent** | Conversational backbone with session memory and dynamic strategy |
-| 🔄 **Closed-Loop** | Re-detects emotion after each response, adjusts accordingly |
-| 🛡️ **Responsible AI** | Signal validation before triggering responses |
-| ⚡ **Low Latency** | Sub-300ms end-to-end response time |
+1. **Pick a buddy.** Six buddies (Max, Sam, Leo, Mia, Jay, Ava), each with their own way of talking.
+2. **Start a session.** Your buddy says hello. With camera access you get live mood reads; without it, the session falls back to chat only.
+3. **Talk.** Replies are shaped by your mood and how it is trending, and can be spoken aloud with lip-synced animation.
+4. **Feeling better.** Once you've been low during a session and then lift (by the sensors or in your own words), your buddy notices once and asks if you'd like to keep going or wrap up.
+5. **Wrap up.** You get a short summary of the session: where you started and ended, how your mood was spread over the session, and a closing note from your buddy. The last 30 summaries are kept in your browser.
 
----
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/onboarding.png" alt="Onboarding welcome screen"/></td>
+    <td width="50%"><img src="docs/assets/app-wrapup.png" alt="Session wrap-up card"/></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Onboarding</sub></td>
+    <td align="center"><sub>Session wrap-up (sample data)</sub></td>
+  </tr>
+</table>
 
-## 📦 Datasets
+<br/>
 
-| Modality | Dataset | Size | Format | Emotions |
-|----------|---------|------|--------|----------|
-| **Face** | FER2013 | ~35,000 images | 48×48 grayscale | 7 |
-| **Audio** | RAVDESS | 1,440 files · 24 actors | .wav | 8 |
+## Architecture
 
-```
-Face  → FER2013  : angry · disgust · fear · happy · sad · surprise · neutral
-Audio → RAVDESS  : neutral · calm · happy · sad · angry · fearful · disgust · surprised
-Fused → 7 unified emotion classes via FusionMLP
+```mermaid
+flowchart LR
+    subgraph Browser["Browser · vanilla JS"]
+        CAM["Camera frame<br/>every 10s"]
+        MIC["Mic clip<br/>(optional)"]
+        UI["Call screen<br/>avatar · chat · wrap-up"]
+    end
+
+    subgraph API["FastAPI backend"]
+        RT["/emotion/realtime"]
+        CHAT["/chat/message"]
+        WRAP["/chat/wrapup"]
+        SESS[("Session state<br/>smoothing · low point<br/>feeling-better")]
+    end
+
+    subgraph ML["ML pipeline · PyTorch"]
+        FACE["Face<br/>ViT · FER2013"]
+        AUD["Voice<br/>CNN on mel · RAVDESS"]
+        FUSE{"Weighted fusion<br/>0.75 / 0.25"}
+    end
+
+    LLM["Gemini agent"]
+
+    CAM --> RT
+    MIC --> RT
+    RT --> FACE --> FUSE
+    RT --> AUD --> FUSE
+    FUSE --> SESS
+    UI -- message --> CHAT
+    SESS --> CHAT --> LLM
+    SESS --> WRAP --> LLM
+    LLM -- reply --> UI
 ```
 
----
+<br/>
 
-## 📊 Results
+## Getting started
 
+### Prerequisites
+
+- Python 3.10+ (developed in a conda env named `ee`)
+- A [Gemini API key](https://aistudio.google.com/apikey)
+- Trained model weights. **They aren't in this repository.** Put them at:
+
+  ```
+  ml/models/face_model/best_model.pth
+  ml/models/audio_model/best_model.pth
+  ```
+
+  You can also train your own with the scripts in `ml/training/` (FER2013 for face, RAVDESS for voice).
+
+### 1 · Install
+
+```bash
+conda create -n ee python=3.10 -y
+conda activate ee
+pip install -r ml/requirements.txt -r backend/requirements.txt
 ```
-Emotion Classification Accuracy : 87%
-Emotional States Detected        : 7
-  → Angry · Disgust · Fear · Happy · Sad · Surprise · Neutral
-End-to-End Response Latency     : < 300ms
-Fusion Architecture             : FusionMLP (14 → 64 → 32 → 7)
-Face Model trained on           : FER2013 (~35,000 images)
-Audio Model trained on          : RAVDESS (1,440 files, 24 actors)
+
+### 2 · Configure
+
+Create `backend/.env`:
+
+```ini
+GEMINI_API_KEY=your-key-here
 ```
 
----
+The frontend's origin (`http://localhost:5500`) is already allowed by the default CORS settings in `backend/config.py`.
 
-## 🛠️ Tech Stack
+### 3 · Run
 
-| Layer | Technology | Detail |
-|-------|-----------|--------|
-| **Face Model** | ViT (`google/vit-base-patch16-224`) | Fine-tuned on FER2013, 7-class |
-| **Audio Model** | Wav2Vec2 (`facebook/wav2vec2-base`) | Fine-tuned on RAVDESS, 8-class |
-| **Fusion** | Custom FusionMLP (PyTorch) | Concatenates face + audio probs |
-| **Agent** | Gemini API | Conversational reasoning + memory |
-| **Backend** | FastAPI | REST inference endpoints |
-| **ML Libs** | HuggingFace Transformers, PyTorch | Model loading + inference |
-| **Datasets** | FER2013 + RAVDESS | Face (35K imgs) + Audio (1440 files) |
-| **Environment** | Python 3.9+, Conda | Dependency management |
+```bash
+# backend (from the project root)
+python -m backend.main            # serves on :8000; set PORT to change it
 
----
+# frontend, in a second terminal
+cd frontend
+python -m http.server 5500
+```
 
-## 📁 Project Structure
+Open **http://localhost:5500**. Onboarding runs the first time.
+
+> If you run the backend on a port other than 8000, point the frontend at it from the browser console:
+> `localStorage.setItem('ee_api_base', 'http://localhost:8010')`
+
+<br/>
+
+## API
+
+| Method | Endpoint | What it does |
+| :-- | :-- | :-- |
+| `GET` | `/health` | Liveness check, with whether the models and the agent are ready |
+| `POST` | `/emotion/realtime` | One frame (+ optional audio clip) → fused, smoothed mood for the session |
+| `POST` | `/emotion/detect` | One-off emotion detection without session state |
+| `POST` | `/chat/message` | Your message + session mood → buddy's reply, with the feeling-better signal |
+| `POST` | `/chat/wrapup` | Ends a session → summary (start/end mood, mix, counts) and a closing note |
+
+Interactive docs are served at `/docs` while the backend is running.
+
+<br/>
+
+## Project structure
 
 ```
 emotion-echo/
-│
-├── backend/                  # FastAPI application
-├── frontend/                 # User interface
+├── backend/
+│   ├── main.py                 FastAPI app, CORS, health
+│   ├── config.py               settings from .env
+│   ├── api/                    emotion + chat routes
+│   ├── services/
+│   │   ├── ml_service.py       loads models, runs inference
+│   │   ├── session_service.py  smoothing, low point, feeling-better, summary
+│   │   └── agent_service.py    Gemini prompts, buddy personalities, wrap-up note
+│   └── models/schemas.py       request / response models
 ├── ml/
-│   ├── face_model/           # ViT fine-tuned on FER2013
-│   ├── audio_model/          # Wav2Vec2 fine-tuned on RAVDESS
-│   └── fusion_model/
-│       └── fusion_model.py   # FusionMLP — combines both modalities
-├── deployment/               # Deployment configs
-├── docs/                     # Documentation
-├── scripts/
-│   ├── train_face.py         # ViT training on FER2013
-│   ├── train_audio_simple.py # Wav2Vec2 training on RAVDESS
-│   ├── train_audio_continue.py
-│   └── trai
+│   ├── models/                 face (ViT), audio (CNN), fusion definitions
+│   ├── preprocessing/          face crop + grayscale, mel spectrograms
+│   ├── training/               training scripts
+│   └── predict_*.py            inference entry points
+└── frontend/
+    ├── onboarding.html         name + buddy picker
+    ├── index.html              call screen
+    ├── css/theme.css           design tokens
+    └── js/                     camera, voice, avatar, chat, session modules
+```
+
+<br/>
+
+## Roadmap
+
+EmotionEcho is being built as a 16-day project.
+
+- [x] **Days 1–5:** face and voice models, fusion, FastAPI backend, Gemini agent, call screen
+- [x] **Day 6:** spoken replies with lip-synced avatar
+- [x] **Days 7–8:** expressive avatar, face preprocessing fixes
+- [x] **Day 9:** silence gate for audio
+- [x] **Day 10:** feeling-better milestone and session wrap-up
+- [x] **Audit:** sensing accuracy, fusion weighting and flow fixes, plus a full UI redesign
+- [ ] **Day 11:** profile page and session history
+- [ ] **Days 12–16:** mood insights over time, responsive layout, tests, deployment
+
+<br/>
+
+## Use it responsibly
+
+EmotionEcho is a companion, **not a medical device and not a therapist.** Reading emotions from faces and voices is imperfect. It varies with lighting, camera angle, accent and culture, and the models here can and will be wrong. Nothing it says is a diagnosis.
+
+Camera frames and audio clips are written to a temporary file only long enough to run the models, then deleted. They are never stored. Your messages are sent to Google's Gemini API to generate replies.
+
+**If you're in crisis or thinking about harming yourself, please reach out to someone now.** In the US, call or text **988**. In the UK and Ireland, call Samaritans at **116 123**. Elsewhere, [findahelpline.com](https://findahelpline.com) lists free, confidential services in your country.
+
+<br/>
+
+<div align="center">
+<sub>MIT License · © 2025 sa-wasay125</sub>
+</div>

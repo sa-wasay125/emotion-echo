@@ -4,13 +4,17 @@ if (!localStorage.getItem('ee_onboarding_done')) {
 }
 
 // ── Buddy info ──
-const _buddyEmoji = localStorage.getItem('ee_avatar_emoji') || '🤝';
 const _buddyName  = localStorage.getItem('ee_avatar_name')  || 'Sam';
 const _userName   = localStorage.getItem('ee_user_name')    || 'there';
 
+// Each buddy has its own colour (onboarding); tints Sam's tile + avatar.
+const BUDDY_COLORS = { max: '#d9875c', sam: '#c9a46a', leo: '#cf6b55', mia: '#7fa3c7', jay: '#d9b44a', ava: '#8fae7e' };
+const _buddyColor = BUDDY_COLORS[localStorage.getItem('ee_avatar_id') || 'sam'] || BUDDY_COLORS.sam;
+document.documentElement.style.setProperty('--buddy', _buddyColor);
+
 // Show buddy in header
 const _bl = document.getElementById('buddyLabel');
-if (_bl) _bl.textContent = _buddyEmoji + ' ' + _buddyName;
+if (_bl) _bl.textContent = _buddyName;
 
 // Show user name label
 const _ul = document.getElementById('userName');
@@ -18,7 +22,9 @@ if (_ul) _ul.textContent = _userName;
 
 // Show Sam label
 const _sl = document.getElementById('samLabel');
-if (_sl) _sl.textContent = _buddyEmoji + ' ' + _buddyName;
+if (_sl) _sl.textContent = _buddyName;
+const _nct = document.getElementById('noCameraText');
+if (_nct) _nct.textContent = `Your camera is off. Start a session so ${_buddyName} can see how you're doing.`;
 
 // ── Init avatar ──
 Avatar.init('avatarContainer');
@@ -48,7 +54,15 @@ chatToggle.addEventListener('click', () => {
     const msgs = document.getElementById('chatMessages');
     if (msgs) msgs.scrollTop = msgs.scrollHeight;
   }
+  chatToggle.classList.toggle('on', chatOpen);
 });
+const chatClose = document.getElementById('chatClose');
+if (chatClose) chatClose.addEventListener('click', () => { if (chatOpen) chatToggle.click(); });
+
+function openChat() {
+  if (chatOpen) return;
+  chatToggle.click();
+}
 
 // Expose for chat.js to increment unread
 window.incrementUnread = () => {
@@ -95,13 +109,12 @@ function renderVoiceBtn() {
   if (!voiceBtn) return;
   const vOk = typeof voice !== 'undefined' && voice.supported;
   const on  = vOk && voice.enabled;
-  voiceBtn.textContent = on ? '🔊' : '🔇';
   voiceBtn.classList.toggle('on', on);
   voiceBtn.disabled = !vOk;
-  voiceBtn.title = !vOk
-    ? 'Voice not supported in this browser'
-    : on ? 'Sam speaks replies aloud — click to mute'
-         : 'Sam is muted — click to unmute';
+  voiceBtn.setAttribute('aria-pressed', String(on));
+  const tip = !vOk ? 'Voice not supported here' : on ? `${_buddyName} speaks aloud` : `${_buddyName} is muted`;
+  voiceBtn.dataset.tip = tip;
+  voiceBtn.setAttribute('aria-label', tip);
 }
 if (voiceBtn) voiceBtn.addEventListener('click', () => {
   if (typeof voice === 'undefined' || !voice.supported) return;
@@ -153,9 +166,9 @@ async function startSession() {
   sessionStartedAt = Date.now();
   feelingBetterOffered = false;
   session.reset();
-  setStatus('Sensing…', true);
+  setStatus('Live', true);
 
-  sessionBtn.textContent = 'End Session';
+  sessionBtn.textContent = 'End session';
   sessionBtn.classList.remove('start');
 
   // Show controls
@@ -197,6 +210,7 @@ async function startSession() {
     if (controls) controls.style.display = 'none';
     if (pill) pill.style.display = 'none';
     if (noCam) noCam.style.display = 'flex';
+    if (_nct) _nct.textContent = `No camera access, so this is a chat-only session. Allow the camera and start again to let ${_buddyName} read your mood.`;
     setStatus('Chat only', true);
     chatService.appendSystem('Camera unavailable — chat-only mode. Allow camera access and restart the session for mood sensing.');
   }
@@ -209,16 +223,11 @@ async function startSession() {
   sessionStarting = false;
 
   // Greeting message + spoken hello
-  chatService.appendSystem(
-    `${_buddyEmoji} ${_buddyName} is online — hey ${_userName}, talk to me whenever.`
-  );
+  chatService.appendSystem(`${_buddyName} joined. Say whatever's on your mind.`);
   speakAsSam(`Hey ${_userName}, I'm ${_buddyName}. I'm right here — talk to me whenever.`);
 
   // Open chat panel
-  setTimeout(() => {
-    chatOpen = true;
-    chatPanel.classList.add('open');
-  }, 600);
+  setTimeout(openChat, 600);
 }
 
 // ── End session ──
@@ -228,7 +237,7 @@ async function endSession() {
   sessionActive = false;
   setStatus('Ready', false);
 
-  sessionBtn.textContent = 'Start Session';
+  sessionBtn.textContent = 'Start session';
   sessionBtn.classList.add('start');
 
   const controls = document.getElementById('sensingControls');
@@ -248,6 +257,7 @@ async function endSession() {
 
   const noCam = document.getElementById('noCameraMsg');
   if (noCam) noCam.style.display = 'flex';
+  if (_nct) _nct.textContent = `Your camera is off. Start a session so ${_buddyName} can see how you're doing.`;
 
   const input = document.getElementById('chatInput');
   const send  = document.getElementById('sendBtn');
@@ -291,16 +301,21 @@ window.onFeelingBetter = (source) => {
           if (input) input.focus();
         } },
     ]);
-    if (!chatOpen) { chatOpen = true; chatPanel.classList.add('open'); }
+    openChat();
   }, 500);
 };
 
 // ── Day 10: session wrap-up card ──
 const wrapupEl = document.getElementById('wrapupOverlay');
 const JOURNEY_COPY = {
-  improved: 'You came out lighter than you went in',
-  steady:   'A steady session',
-  dipped:   'A tough one — thanks for sticking with it',
+  improved: 'You came out lighter than you went in.',
+  steady:   'A steady one — thanks for checking in.',
+  dipped:   'A hard one. Thanks for staying with it.',
+};
+const JOURNEY_TITLE = {
+  improved: `Glad you came by, ${_userName}.`,
+  steady:   `Until next time, ${_userName}.`,
+  dipped:   `Go easy tonight, ${_userName}.`,
 };
 
 function fmtDuration(secs) {
@@ -324,13 +339,13 @@ function saveSessionHistory(entry) {
 }
 
 function renderWrapup(summary, note) {
-  const G = CONFIG.EMOTION_GLYPHS;
   const start = summary.start_mood, end = summary.end_mood;
 
-  document.getElementById('wuStartGlyph').textContent = start ? (G[start] || '😐') : '—';
+  document.getElementById('wuStartGlyph').dataset.e  = start || 'neutral';
   document.getElementById('wuStartLabel').textContent = start || 'no read';
-  document.getElementById('wuEndGlyph').textContent   = end ? (G[end] || '😐') : '—';
+  document.getElementById('wuEndGlyph').dataset.e    = end || 'neutral';
   document.getElementById('wuEndLabel').textContent   = end || 'no read';
+  document.getElementById('wuTitle').textContent = JOURNEY_TITLE[summary.journey] || JOURNEY_TITLE.steady;
   // No mood reads (camera off / blocked) — the arc would be two empty slots.
   document.getElementById('wuArc').style.display = (start || end) ? '' : 'none';
 
@@ -362,7 +377,7 @@ function renderWrapup(summary, note) {
       bar.appendChild(seg);
       const li = document.createElement('span');
       li.className = 'wu-legend-item';
-      li.innerHTML = `<i class="${CONFIG.FILL_CLASS[e] || ''}"></i>${e} <b>${Math.round(pct)}%</b>`;
+      li.innerHTML = `<i class="${CONFIG.FILL_CLASS[e] || ''}"></i>${e}<b>${Math.round(pct)}%</b>`;
       legend.appendChild(li);
     });
 
@@ -372,13 +387,14 @@ function renderWrapup(summary, note) {
 }
 
 async function showWrapup(sessionId) {
-  const farewell = () => chatService.appendSystem(`Session ended. ${_buddyName} will be here next time too 👋`);
+  const farewell = () => chatService.appendSystem(`Session ended. ${_buddyName} will be here next time.`);
   if (!wrapupEl) { farewell(); return; }
 
   // Open immediately in a loading state; Sam's note can take a second or two.
-  document.getElementById('wuBuddy').textContent = `${_buddyEmoji} ${_buddyName}`;
+  document.getElementById('wuBuddy').textContent = `A note from ${_buddyName}`;
+  document.getElementById('wuTitle').textContent = `Until next time, ${_userName}.`;
   document.getElementById('wuDate').textContent =
-    new Date().toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+    new Date().toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
   const noteEl = document.getElementById('wuNote');
   noteEl.textContent = `${_buddyName} is putting together a few words…`;
   noteEl.classList.add('loading');
@@ -413,7 +429,7 @@ async function showWrapup(sessionId) {
   renderWrapup(summary, note);
   if (summary.end_mood) Avatar.setEmotion(summary.end_mood, 0.6);
   speakAsSam(note);
-  chatService.appendSystem(`Session ended · ${fmtDuration(summary.duration_s || 0)} · ${_buddyName} will be here next time too 👋`);
+  chatService.appendSystem(`Session ended · ${fmtDuration(summary.duration_s || 0)}`);
 
   saveSessionHistory({
     id: sessionId,
@@ -447,7 +463,7 @@ window.onNoFace = (latencyMs) => {
   const pillGlyph = document.getElementById('pillGlyph');
   const pillLabel = document.getElementById('pillLabel');
   const pillConf  = document.getElementById('pillConf');
-  if (pillGlyph) pillGlyph.textContent = '👤';
+  if (pillGlyph) pillGlyph.dataset.e = 'none';
   if (pillLabel) pillLabel.textContent = 'no face in view';
   if (pillConf)  pillConf.textContent  = '';
   const lb = document.getElementById('latencyBadge');
@@ -458,11 +474,10 @@ window.onNoFace = (latencyMs) => {
 window.onEmotionUpdate = (emotion, confidence, latencyMs) => {
   if (!sessionActive) return;
   // Update pill
-  const glyphs = CONFIG.EMOTION_GLYPHS;
   const pillGlyph = document.getElementById('pillGlyph');
   const pillLabel = document.getElementById('pillLabel');
   const pillConf  = document.getElementById('pillConf');
-  if (pillGlyph) pillGlyph.textContent = glyphs[emotion] || '😐';
+  if (pillGlyph) pillGlyph.dataset.e = emotion;
   if (pillLabel) pillLabel.textContent = emotion;
   if (pillConf)  pillConf.textContent  = Math.round(confidence * 100) + '%';
 
@@ -479,18 +494,17 @@ window.onEmotionUpdate = (emotion, confidence, latencyMs) => {
   // Update Sam's emotion label
   const sel = document.getElementById('samEmotionLabel');
   if (sel) {
-    sel.style.display = 'block';
+    sel.style.display = 'inline';
     const empathyMap = {
-      happy:    'Vibing with you 😊',
-      sad:      'Here for you 💙',
-      angry:    'Feeling your energy',
-      fearful:  'Staying calm with you',
-      neutral:  'Present with you',
-      surprised:'Oh? Tell me more',
-      disgusted:'Heard, that sounds rough',
-      disgust:  'Heard, that sounds rough',
+      happy:     'enjoying this with you',
+      sad:       'right here with you',
+      angry:     'hearing you out',
+      fearful:   'staying steady with you',
+      neutral:   'listening',
+      surprised: 'curious what happened',
+      disgust:   'with you on that',
     };
-    sel.textContent = empathyMap[emotion] || 'Listening…';
+    sel.textContent = empathyMap[emotion] || 'listening';
   }
 
   // Add to emotion trail in header
@@ -505,7 +519,7 @@ function addToTrail(emotion) {
   trailHistory.push(emotion);
   if (trailHistory.length > 8) trailHistory.shift();
   trailEl.innerHTML = trailHistory.map(e =>
-    `<span title="${e}" style="font-size:0.85rem">${CONFIG.EMOTION_GLYPHS[e] || '😐'}</span>`
+    `<span class="mood-dot" data-e="${e}" title="${e}"></span>`
   ).join('');
 }
 
@@ -513,8 +527,9 @@ function addToTrail(emotion) {
 (async () => {
   try {
     const r = await fetch(CONFIG.API_BASE + CONFIG.ENDPOINTS.health);
-    if (r.ok) setStatus('Ready', false);
+    if (sessionActive || sessionStarting) return;
+    setStatus(r.ok ? 'Ready' : 'Backend unavailable', false);
   } catch {
-    setStatus('Offline', false);
+    if (!sessionActive) setStatus('Backend offline', false);
   }
 })();
