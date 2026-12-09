@@ -37,6 +37,7 @@ class FacePreprocessor:
         self.target_size = target_size
         self.grayscale = grayscale
         self.use_face_detection = use_face_detection
+        self.last_face_detected = False
         self.match_fer_grayscale = match_fer_grayscale
         
         # Load Haar Cascade for face detection
@@ -165,6 +166,9 @@ class FacePreprocessor:
         
         # Detect and crop face
         face = self.detect_face(image)
+        # Live inference uses this to skip frames with nobody in view; training
+        # keeps the center-crop fallback (FER2013's tight 48x48 crops rarely trigger Haar).
+        self.last_face_detected = face is not None
         if face is None:
             face = self._center_square_crop(image)
 
@@ -207,6 +211,9 @@ class FacePreprocessor:
         """
         # Detect and crop face
         face = self.detect_face(image)
+        # Live inference uses this to skip frames with nobody in view; training
+        # keeps the center-crop fallback (FER2013's tight 48x48 crops rarely trigger Haar).
+        self.last_face_detected = face is not None
         if face is None:
             face = self._center_square_crop(image)
 

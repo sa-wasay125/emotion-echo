@@ -428,7 +428,11 @@
       document.getElementById('summaryEmoji').textContent = selectedAvatar.emoji;
       document.getElementById('summaryName').textContent = name;
       document.getElementById('summaryBuddy').textContent = selectedAvatar.name + ' · ' + selectedAvatar.vibe;
-      document.getElementById('summaryTitle').innerHTML = `All set, <em>${name}.</em>`;
+      // textContent, not innerHTML: names with < or & must render as typed
+      const title = document.getElementById('summaryTitle');
+      const em = document.createElement('em');
+      em.textContent = name + '.';
+      title.replaceChildren('All set, ', em);
       document.getElementById('summarySubtitle').textContent =
         `${selectedAvatar.name} is ready to listen whenever you are.`;
     }

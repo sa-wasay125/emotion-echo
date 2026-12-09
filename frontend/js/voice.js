@@ -17,6 +17,7 @@ const voice = (() => {
   let enabled = localStorage.getItem(STORAGE_KEY) !== '0';
   let chosen = null;
   let keepAlive = null;
+  let current = 0;   // token of the utterance that owns the avatar's mouth
 
   /* ── Voice selection ──────────────────────────────────────────── */
   function pickVoice() {
@@ -98,10 +99,14 @@ const voice = (() => {
     u.pitch = 1.05;
     u.volume = 1;
 
+    // cancel() above makes the *previous* utterance fire onerror('interrupted')
+    // asynchronously; only the current utterance may end the talking animation.
+    const myToken = ++current;
     let ended = false;
     const finish = () => {
       if (ended) return;
       ended = true;
+      if (myToken !== current) return;
       stopKeepAlive();
       if (typeof onEnd === 'function') onEnd();
     };

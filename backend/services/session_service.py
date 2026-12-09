@@ -24,7 +24,8 @@ NEGATIVE_EMOTIONS = {"sad", "angry", "fearful", "disgust", "disgusted"}
 
 EMOTION_HISTORY_LIMIT = 10   # max readings in the rolling window (trend / smoothing)
 TREND_WINDOW = 5             # last N readings used for trend
-SMOOTH_WINDOW = 5            # confidence-weighted mode over last N scans → stable label for UI + agent
+SMOOTH_WINDOW = 3            # confidence-weighted vote over last N scans → stable label for UI + agent
+MIN_CONFIDENCE = 0.40        # below this a reading is too unsure to count (7 classes: chance ≈ 0.14)
 SESSION_TTL_SECONDS = 3600   # sessions expire after 1 hour of inactivity
 READING_LOG_LIMIT = 720      # full-session log for the wrap-up summary (~2h at 10s scans)
 RECOVERY_READINGS = 3        # consecutive non-negative readings after a low point = recovered
@@ -52,23 +53,30 @@ class Session:
         self.feeling_better_at: Optional[float] = None
 
     # ── Emotion readings ──────────────────────────────────────────────
-    def _smoothed_label(self) -> str:
-        """Weighted vote over recent raw readings — reduces face/audio single-frame noise."""
+    def _smooth(self) -> tuple[str, float]:
+        """
+        Confidence-weighted vote over the last SMOOTH_WINDOW readings — reduces
+        single-frame noise. Ties go to the most recent reading (not the oldest).
+        Returns (label, mean confidence of the readings that voted for it).
+        """
         recent = list(self.emotion_history)[-SMOOTH_WINDOW:]
         if not recent:
-            return "neutral"
+            return "neutral", 0.0
         scores: dict[str, float] = {}
-        for e in recent:
+        last_seen: dict[str, int] = {}
+        for i, e in enumerate(recent):
             em = e["emotion"]
-            w = float(e.get("confidence") or 1.0)
-            scores[em] = scores.get(em, 0.0) + w
-        return max(scores, key=scores.get)
+            scores[em] = scores.get(em, 0.0) + float(e.get("confidence") or 0.0)
+            last_seen[em] = i
+        label = max(scores, key=lambda k: (round(scores[k], 6), last_seen[k]))
+        votes = [e["confidence"] for e in recent if e["emotion"] == label]
+        return label, sum(votes) / len(votes)
 
-    def update_emotion(self, emotion: str, confidence: float = 1.0):
-        """Add a new emotion reading and compute smoothed result."""
-        # Ignore low confidence readings
-        if confidence < 0.55:
-            return
+    def update_emotion(self, emotion: str, confidence: float = 1.0) -> bool:
+        """Add a new emotion reading and recompute the smoothed label. Returns False if too unsure to count."""
+        if confidence < MIN_CONFIDENCE:
+            self.last_updated = time.time()
+            return False
 
         reading = {
             "emotion": emotion,
@@ -80,12 +88,8 @@ class Session:
         self.last_emotion = emotion
         self.last_updated = time.time()
 
-        # Smooth: majority vote over last 3 readings
+        self.smoothed_emotion, self.smoothed_confidence = self._smooth()
         recent = list(self.emotion_history)[-3:]
-        counts = Counter(e["emotion"] for e in recent)
-        self.smoothed_emotion = counts.most_common(1)[0][0]
-        avg_conf = sum(e["confidence"] for e in recent) / len(recent)
-        self.smoothed_confidence = avg_conf
 
         # Low-point tracking: 2 of the last 3 readings negative (current one included)
         # = a real dip, not a single misread frame. A positive reading right after
@@ -98,6 +102,7 @@ class Session:
                 self.readings_since_low = 0
             else:
                 self.readings_since_low += 1
+        return True
 
     def mark_low(self, source: str):
         """Record a low point (from sensors or the user's own words)."""
@@ -186,7 +191,7 @@ class Session:
             scores[e["emotion"]] = scores.get(e["emotion"], 0.0) + float(e.get("confidence") or 1.0)
         return max(scores, key=scores.get)
 
-    def summary(self) -> dict:
+    def summary(self, duration_s: Optional[int] = None) -> dict:
         log = list(self.reading_log)
         counts = Counter(e["emotion"] for e in log)
         start_mood = self._mood_of(log[:3])
@@ -206,7 +211,7 @@ class Session:
 
         user_msgs = sum(1 for m in self.conversation_history if m["role"] == "user")
         return {
-            "duration_s": int(time.time() - self.created_at),
+            "duration_s": int(duration_s if duration_s is not None else time.time() - self.created_at),
             "scans": len(log),
             "messages": user_msgs,
             "emotion_counts": dict(counts),
@@ -239,9 +244,9 @@ class SessionService:
     def get(self, session_id: str) -> Optional[Session]:
         return self._sessions.get(session_id)
 
-    def update_emotion(self, session_id: str, emotion: str, confidence: float = 1.0):
+    def update_emotion(self, session_id: str, emotion: str, confidence: float = 1.0) -> bool:
         session = self.get_or_create(session_id)
-        session.update_emotion(emotion, confidence)
+        return session.update_emotion(emotion, confidence)
 
     def get_emotion_trend(self, session_id: str) -> str:
         session = self.get(session_id)

@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import BaseModel
+from typing import Optional
 
 from backend.services.agent_service import (
     AgentQuotaError,
@@ -25,13 +26,16 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 class ChatRequest(BaseModel):
     session_id: str
     user_message: str
-    buddy_name: str = "Echo"
+    buddy_name: str = "Sam"
+    buddy_vibe: str = ""          # personality picked in onboarding, e.g. "calm & gentle"
     user_name: str = "friend"
 
 
 class WrapUpRequest(BaseModel):
     session_id: str
-    buddy_name: str = "Echo"
+    buddy_vibe: str = ""
+    duration_s: Optional[int] = None   # measured by the client from Start → End
+    buddy_name: str = "Sam"
     user_name: str = "friend"
 
 
@@ -67,8 +71,9 @@ async def chat_message(request: ChatRequest):
             previous_emotion=previous_emotion,
             trend=trend,
             conversation_history=conversation_history,
-            buddy_name=request.buddy_name or "Echo",
+            buddy_name=request.buddy_name or "Sam",
             user_name=request.user_name or "friend",
+            buddy_vibe=request.buddy_vibe,
             feeling_better=feeling_better,
         )
     except AgentQuotaError as e:
@@ -120,8 +125,9 @@ async def chat_wrapup(request: WrapUpRequest):
     if session is None:
         return JSONResponse(content={"summary": None, "closing_note": None, "note_source": "none"})
 
-    summary = session.summary()
-    buddy = (request.buddy_name or "Echo").strip() or "Echo"
+    duration = request.duration_s if request.duration_s and request.duration_s > 0 else None
+    summary = session.summary(duration_s=duration)
+    buddy = (request.buddy_name or "Sam").strip() or "Sam"
     user = (request.user_name or "friend").strip() or "friend"
 
     note, source = None, "fallback"
@@ -132,6 +138,7 @@ async def chat_wrapup(request: WrapUpRequest):
                 list(session.conversation_history),
                 buddy_name=buddy,
                 user_name=user,
+                buddy_vibe=request.buddy_vibe,
             )
             source = "agent" if note else "fallback"
         except Exception as e:  # quota, network — the card still needs a goodbye

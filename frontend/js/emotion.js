@@ -152,13 +152,12 @@ const emotionService = (() => {
 
   /* ── Capture frame as JPEG blob ─────────────────────────────── */
   function captureFrame() {
-    canvas.width  = video.videoWidth  || 640;
-    canvas.height = video.videoHeight || 480;
-    // Mirror correction (video element is CSS-mirrored, canvas should not be)
-    ctx.save();
-    ctx.scale(-1, 1);
-    ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
-    ctx.restore();
+    if (!video.videoWidth) return Promise.resolve(null);   // stream not producing frames yet
+    canvas.width  = video.videoWidth;
+    canvas.height = video.videoHeight;
+    // The <video> is only mirrored with CSS for display; its frames are the true
+    // camera image, so draw them as-is (no flip).
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
     return new Promise(resolve =>
       canvas.toBlob(resolve, 'image/jpeg', 0.85)
@@ -282,10 +281,15 @@ const emotionService = (() => {
   }
 
   /* ── One detection cycle ────────────────────────────────────── */
+  let inFlight = false;
+  let runId = 0;   // bumps on stop, so a late response from an old run is ignored
+
   async function detect() {
-    if (!stream || !isRunning) return;
+    if (!stream || !isRunning || inFlight) return;
     if (!faceEnabled) return;   // face is the required signal; pause when off
 
+    inFlight = true;
+    const myRun = runId;
     try {
       const [frameBlob, audioBlob] = await Promise.all([
         captureFrame(),
@@ -314,6 +318,14 @@ const emotionService = (() => {
       }
 
       const data = await resp.json();
+      if (!isRunning || myRun !== runId) return;   // session ended while this scan was in flight
+
+      // Nobody in view — not a reading; tell the UI but don't invent an emotion.
+      if (data.no_face) {
+        if (typeof window.onNoFace === 'function') window.onNoFace(data.latency_ms);
+        return;
+      }
+
       const emotion    = data.emotion    ?? 'neutral';
       const confidence = data.confidence ?? 0;
       const latencyMs  = data.latency_ms ?? Math.round(performance.now() - t0);
@@ -339,6 +351,8 @@ const emotionService = (() => {
 
     } catch (err) {
       onError(err.message || 'Detection error');
+    } finally {
+      inFlight = false;
     }
   }
 
@@ -352,8 +366,17 @@ const emotionService = (() => {
 
     /** Acquire camera (+ mic if audio on). Call before startTracking(). */
     async startCamera() {
-      await requestCamera();
+      try {
+        await requestCamera();
+      } catch (err) {
+        // Camera + mic are requested together; a denied/missing mic would
+        // otherwise take the camera down with it. Retry with video only.
+        if (!useAudio) throw err;
+        useAudio = false;
+        await requestCamera();   // still throws if the camera itself is unavailable
+      }
       if (useAudio) await getMicAudioContext();
+      return { audio: useAudio };
     },
 
     /** Begin the periodic detection loop. */
@@ -367,6 +390,7 @@ const emotionService = (() => {
     /** Stop the detection loop (leaves camera untouched). */
     stopTracking() {
       isRunning = false;
+      runId++;
       clearInterval(intervalHandle);
       intervalHandle = null;
     },
@@ -380,9 +404,16 @@ const emotionService = (() => {
     /** Toggle audio sensing; re-acquires the stream mid-session. */
     async setAudioEnabled(enabled) {
       useAudio = enabled;
-      if (isRunning) {
-        try { await reconnectStream(); } catch (_) { /* mic denied — stay on face */ }
+      if (!isRunning) return useAudio;
+      try {
+        await reconnectStream();
+        if (useAudio) await getMicAudioContext();
+      } catch (_) {
+        // Mic denied — get the camera back without it rather than losing both.
+        useAudio = false;
+        try { await requestCamera(); } catch (_) { /* camera gone too */ }
       }
+      return useAudio;
     },
 
     /** Re-acquire getUserMedia (e.g. after enabling mic mid-session). */
@@ -405,6 +436,7 @@ const emotionService = (() => {
 
     stop() {
       isRunning = false;
+      runId++;
       clearInterval(intervalHandle);
       intervalHandle = null;
       stopCamera();

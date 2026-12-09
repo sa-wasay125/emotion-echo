@@ -18,15 +18,6 @@ from backend.services.session_service import session_service
 router = APIRouter(prefix="/emotion", tags=["emotion"])
 
 
-@router.post("/debug-frame")
-async def debug_frame(face_image: UploadFile = File(...)):
-    """Saves the received frame for inspection."""
-    import uuid
-    path = f"temp_uploads/debug_{uuid.uuid4().hex[:6]}.jpg"
-    with open(path, "wb") as f:
-        f.write(await face_image.read())
-    return {"saved": path, "size": os.path.getsize(path)}
-
 # ── Existing endpoint (keep unchanged) ───────────────────────────────────────
 
 @router.post("/detect")
@@ -93,23 +84,38 @@ async def realtime_emotion(
         # Run ML inference (face required, audio optional)
         result = ml_service.predict(face_path=face_path, audio_path=audio_path)
 
+        elapsed_ms = round((time.time() - start) * 1000, 1)
+
+        # Nobody in view (and no usable voice) — not a reading. Don't let a guess
+        # about an empty frame into the session's mood history.
+        if not result.get("success", False):
+            if result.get("no_face"):
+                session_service.get_or_create(session_id)
+                return JSONResponse(content={
+                    "emotion": None, "confidence": 0.0, "no_face": True,
+                    "counted": False, "latency_ms": elapsed_ms, "feeling_better": False,
+                })
+            raise HTTPException(status_code=500, detail=result.get("error") or "Prediction failed")
+
         emotion = result.get("emotion", "neutral")
         confidence = result.get("confidence", 0.0)
 
         # Update session — this is the only side-effect of this endpoint
-        session_service.update_emotion(session_id, emotion, confidence)
+        counted = session_service.update_emotion(session_id, emotion, confidence)
 
-        # Return session-smoothed label so UI + agent context match (reduces single-frame noise)
+        # Return the session-smoothed label + its confidence so UI and agent context
+        # match. Before any reading has counted, show the raw one.
         sess = session_service.get(session_id)
-        display_emotion = (
-            (sess.smoothed_emotion or sess.last_emotion) if sess else emotion
-        )
-
-        elapsed_ms = round((time.time() - start) * 1000, 1)
+        has_history = bool(sess and sess.emotion_history)
+        display_emotion = sess.smoothed_emotion if has_history else emotion
+        display_conf = sess.smoothed_confidence if has_history else confidence
 
         out = {
             "emotion": display_emotion,
-            "confidence": round(confidence, 4),
+            "confidence": round(display_conf, 4),
+            "raw_emotion": emotion,
+            "raw_confidence": round(confidence, 4),
+            "counted": counted,
             "latency_ms": elapsed_ms,
         }
         if result.get("mode"):
@@ -125,6 +131,8 @@ async def realtime_emotion(
 
         return JSONResponse(content=out)
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Realtime emotion error: {str(e)}")
     finally:

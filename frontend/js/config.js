@@ -4,8 +4,12 @@
  */
 
 const CONFIG = {
-  /** FastAPI backend base URL — change for production */
-  API_BASE: 'http://localhost:8000',
+  /** FastAPI backend base URL — change for production.
+   *  Dev override: localStorage.setItem('ee_api_base', 'http://localhost:8010') */
+  API_BASE: (() => {
+    try { return localStorage.getItem('ee_api_base') || 'http://localhost:8000'; }
+    catch { return 'http://localhost:8000'; }
+  })(),
 
   /** Endpoints */
   ENDPOINTS: {

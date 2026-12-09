@@ -36,8 +36,19 @@ class FusionEmotionPredictor:
         4: 0, 5: 2, 6: 1, 7: 6
     }
 
-    def __init__(self, face_model_path, audio_model_path, fusion_model_path, device='cpu'):
+    # Late-fusion weights. The bundled fusion MLP was probed and found to return the
+    # face argmax regardless of audio, with saturated (~0.99) confidence even for
+    # weak inputs, so live inference blends the calibrated per-modality probabilities
+    # instead: face dominates (stronger, validated model); voice decides close calls.
+    FACE_WEIGHT = 0.75
+    AUDIO_WEIGHT = 0.25
+
+    def __init__(self, face_model_path, audio_model_path, fusion_model_path, device='cpu',
+                 fusion_strategy='weighted', require_face=True):
         self.device = device
+        self.fusion_strategy = fusion_strategy   # 'weighted' (default) | 'mlp'
+        # Live webcam: a frame with no detectable face is not an emotion reading.
+        self.require_face = require_face
 
         self.face_preprocessor = FacePreprocessor()
         self.audio_preprocessor = AudioPreprocessor(target_sr=16000, duration=3.0)
@@ -89,12 +100,17 @@ class FusionEmotionPredictor:
         try:
             face_probs = None
             audio_probs = None
+            face_detected = None
             face_result = {}
             audio_result = {}
 
             # Face
             if face_path:
                 face_tensor = self.face_preprocessor.preprocess_image(face_path)
+                face_detected = bool(self.face_preprocessor.last_face_detected)
+                if face_tensor is not None and self.require_face and not face_detected:
+                    logger.debug("Fusion: no face in frame — face read skipped: {}", face_path)
+                    face_tensor = None
                 if face_tensor is not None:
                     face_tensor = face_tensor.unsqueeze(0).to(self.device)
 
@@ -136,7 +152,11 @@ class FusionEmotionPredictor:
 
             # Fusion logic
             if face_probs is not None and audio_probs is not None:
-                pred_idx, conf, probs = self.fusion_model.predict(face_probs, audio_probs)
+                if self.fusion_strategy == 'mlp':
+                    pred_idx, conf, probs = self.fusion_model.predict(face_probs, audio_probs)
+                else:
+                    probs = self.FACE_WEIGHT * face_probs + self.AUDIO_WEIGHT * audio_probs
+                    conf, pred_idx = torch.max(probs, dim=1)
                 mode = 'fusion'
 
             elif face_probs is not None:
@@ -150,6 +170,8 @@ class FusionEmotionPredictor:
                 mode = 'audio_only'
 
             else:
+                if face_detected is False:
+                    return {'success': False, 'error': 'No face in view', 'no_face': True}
                 return {'success': False, 'error': 'No valid inputs'}
 
             # 🔥 FIXED PART
@@ -173,6 +195,7 @@ class FusionEmotionPredictor:
                 'audio_emotion': audio_result.get('emotion'),
                 'audio_confidence': audio_result.get('confidence'),
                 'mode': mode,
+                'face_detected': face_detected,
                 'error': None
             }
 

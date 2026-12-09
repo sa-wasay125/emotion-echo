@@ -83,6 +83,7 @@ class MLService:
                 'emotion': 'neutral',
                 'confidence': 0.0,
                 'error': result.get('error', 'Unknown error'),
+                'no_face': bool(result.get('no_face')),
             }
 
         emotion = result.get('emotion')

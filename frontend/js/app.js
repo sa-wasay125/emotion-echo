@@ -25,6 +25,8 @@ Avatar.init('avatarContainer');
 
 // ── Session state ──
 let sessionActive = false;
+let sessionStarting = false;
+let sessionStartedAt = 0;
 let sessionEnding = false;
 let feelingBetterOffered = false;
 
@@ -116,15 +118,20 @@ if (faceBtn) faceBtn.addEventListener('click', () => {
   faceBtn.classList.toggle('on');
   emotionService.setFaceEnabled(faceBtn.classList.contains('on'));
 });
-if (audioBtn) audioBtn.addEventListener('click', () => {
+if (audioBtn) audioBtn.addEventListener('click', async () => {
   audioBtn.classList.toggle('on');
-  emotionService.setAudioEnabled(audioBtn.classList.contains('on'));
+  const want = audioBtn.classList.contains('on');
+  const got = await emotionService.setAudioEnabled(want);
+  if (want && !got) {
+    audioBtn.classList.remove('on');
+    chatService.appendSystem('Mic unavailable — reading your face only.');
+  }
 });
 
 // ── Session button ──
 const sessionBtn = document.getElementById('sessionBtn');
 sessionBtn.addEventListener('click', () => {
-  if (sessionEnding) return;
+  if (sessionEnding || sessionStarting) return;
   if (!sessionActive) startSession();
   else endSession();
 });
@@ -139,8 +146,11 @@ function setStatus(label, active) {
 
 // ── Start session ──
 async function startSession() {
+  if (sessionStarting || sessionActive) return;
+  sessionStarting = true;
   closeWrapup();
   sessionActive = true;
+  sessionStartedAt = Date.now();
   feelingBetterOffered = false;
   session.reset();
   setStatus('Sensing…', true);
@@ -156,23 +166,47 @@ async function startSession() {
   const pill = document.getElementById('emotionPill');
   if (pill) pill.style.display = 'flex';
 
-  // Start camera
-  await emotionService.startCamera();
+  // Sensing follows the toggles as shown (Audio starts ON) — previously the mic
+  // was never requested unless the user toggled Audio off and on again.
+  emotionService.setFaceEnabled(faceBtn ? faceBtn.classList.contains('on') : true);
+  emotionService.setAudio(audioBtn ? audioBtn.classList.contains('on') : false);
 
-  const video = document.getElementById('videoEl');
-  if (video) video.classList.add('active');
+  let cameraOk = true;
+  try {
+    const got = await emotionService.startCamera();
+    if (audioBtn && got && !got.audio && audioBtn.classList.contains('on')) {
+      audioBtn.classList.remove('on');
+      chatService.appendSystem('Mic unavailable — reading your face only.');
+    }
+  } catch (err) {
+    cameraOk = false;
+    console.warn('Camera unavailable:', err);
+  }
+
+  // User may have hit End while the permission prompt was open.
+  if (!sessionActive) { sessionStarting = false; emotionService.stopCamera(); return; }
 
   const noCam = document.getElementById('noCameraMsg');
-  if (noCam) noCam.style.display = 'none';
+  if (cameraOk) {
+    const video = document.getElementById('videoEl');
+    if (video) video.classList.add('active');
+    if (noCam) noCam.style.display = 'none';
+    emotionService.startTracking();
+  } else {
+    // Chat-only mode: no camera means no mood reads, but Sam still talks.
+    if (controls) controls.style.display = 'none';
+    if (pill) pill.style.display = 'none';
+    if (noCam) noCam.style.display = 'flex';
+    setStatus('Chat only', true);
+    chatService.appendSystem('Camera unavailable — chat-only mode. Allow camera access and restart the session for mood sensing.');
+  }
 
-  // Start emotion scanning
-  emotionService.startTracking();
-
-  // Enable chat
+  // Enable chat (send stays disabled until there's text)
   const input = document.getElementById('chatInput');
   const send  = document.getElementById('sendBtn');
   if (input) input.disabled = false;
-  if (send)  send.disabled  = false;
+  if (send)  send.disabled  = !(input && input.value.trim());
+  sessionStarting = false;
 
   // Greeting message + spoken hello
   chatService.appendSystem(
@@ -189,10 +223,10 @@ async function startSession() {
 
 // ── End session ──
 async function endSession() {
-  if (sessionEnding) return;
+  if (sessionEnding || !sessionActive) return;
   sessionEnding = true;
   sessionActive = false;
-  setStatus('Offline', false);
+  setStatus('Ready', false);
 
   sessionBtn.textContent = 'Start Session';
   sessionBtn.classList.add('start');
@@ -359,7 +393,9 @@ async function showWrapup(sessionId) {
       body: JSON.stringify({
         session_id: sessionId,
         buddy_name: _buddyName,
+        buddy_vibe: localStorage.getItem('ee_avatar_vibe') || '',
         user_name:  _userName,
+        duration_s: Math.round((Date.now() - sessionStartedAt) / 1000),
       }),
     });
     if (resp.ok) data = await resp.json();
@@ -405,8 +441,22 @@ if (wrapupEl) {
   });
 }
 
+// ── No face in frame: say so instead of showing a stale/guessed emotion ──
+window.onNoFace = (latencyMs) => {
+  if (!sessionActive) return;
+  const pillGlyph = document.getElementById('pillGlyph');
+  const pillLabel = document.getElementById('pillLabel');
+  const pillConf  = document.getElementById('pillConf');
+  if (pillGlyph) pillGlyph.textContent = '👤';
+  if (pillLabel) pillLabel.textContent = 'no face in view';
+  if (pillConf)  pillConf.textContent  = '';
+  const lb = document.getElementById('latencyBadge');
+  if (lb && latencyMs != null) { lb.style.display = 'block'; lb.textContent = Math.round(latencyMs) + 'ms'; }
+};
+
 // ── Update emotion display ──
 window.onEmotionUpdate = (emotion, confidence, latencyMs) => {
+  if (!sessionActive) return;
   // Update pill
   const glyphs = CONFIG.EMOTION_GLYPHS;
   const pillGlyph = document.getElementById('pillGlyph');
@@ -420,7 +470,7 @@ window.onEmotionUpdate = (emotion, confidence, latencyMs) => {
   const lb = document.getElementById('latencyBadge');
   if (lb) {
     lb.style.display = 'block';
-    lb.textContent = latencyMs + 'ms';
+    lb.textContent = Math.round(latencyMs) + 'ms';
   }
 
   // Update avatar expression (intensity scales with confidence)

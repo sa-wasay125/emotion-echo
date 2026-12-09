@@ -55,6 +55,12 @@ def _parse_retry_after_seconds(exc: BaseException) -> Optional[int]:
     return None
 
 
+def _vibe_line(vibe: str) -> str:
+    """Personality chosen in onboarding (e.g. 'calm & gentle'); sanitized, short."""
+    v = re.sub(r"[^\w\s&,'-]", "", str(vibe or "")).strip()[:40]
+    return v or "warm & steady"
+
+
 def _model_chain() -> List[str]:
     primary = (settings.AGENT_MODEL or "").strip() or "gemini-2.5-flash"
     candidates = [
@@ -90,13 +96,17 @@ def _lexical_affect_hint(text: str) -> str:
         hits.append("possible self-harm or crisis language — respond with steady care; gently encourage reaching a real crisis line or emergency services")
     if any_kw(("depress", "depression", "hopeless", "worthless", "empty inside", "no point", "numb")):
         hits.append("heavy low mood or depression themes")
-    if any_kw(("anxiety", "anxious", "panic", "overwhelm", "can't cope", "stressed", "on edge", "worried sick")):
+    if any_kw(("anxiety", "anxious", "panic", "overwhelm", "can't cope", "cant cope", "stressed", "stress", "on edge", "worried",
+               "nervous", "freaking out", "scared about", "dreading")):
         hits.append("anxiety or overwhelm")
     if any_kw(("sad", "cry", "crying", "tears", "lonely", "alone", "grief", "heartbroken")):
         hits.append("sadness or loneliness")
-    if any_kw(("don't feel good", "dont feel good", "not okay", "not ok", "feel awful", "feel terrible", "struggling", "bad place", "rough time")):
+    if any_kw(("don't feel good", "dont feel good", "not okay", "not ok", "feel awful", "feel terrible", "struggling", "bad place", "rough time",
+               "rough day", "bad day", "awful day", "terrible day", "failing", "failure", "crushing me", "crushed", "burnt out", "burned out",
+               "burnout", "exhausted", "drained", "can't do this", "cant do this", "falling apart", "drowning", "miserable", "upset", "hurting",
+               "messed up", "screwed up", "everything is wrong", "nothing is going right", "hate my life", "so tired of")):
         hits.append("general distress or not feeling okay")
-    if any_kw(("angry", "furious", "rage", "hate this", "fed up")):
+    if any_kw(("angry", "furious", "rage", "hate this", "fed up", "frustrated", "frustrating", "pissed", "annoyed", "irritated", "so mad")):
         hits.append("anger or frustration")
     if any_kw(("scared", "afraid", "frightened", "terrified")):
         hits.append("fear")
@@ -153,7 +163,7 @@ MILESTONE (this turn only): compared with earlier in this chat, {user_name} seem
 """
 
 
-WRAPUP_PROMPT_TEMPLATE = """You are {buddy_name}, a warm, real AI friend inside EmotionEcho. {user_name} is ending your session now.
+WRAPUP_PROMPT_TEMPLATE = """You are {buddy_name}, a warm, real AI friend inside EmotionEcho ({vibe_line}). {user_name} is ending your session now.
 
 How the session went (from imperfect face/voice sensors — their words matter more):
   • Started feeling: {start_mood}. Ending feeling: {end_mood}. Overall: {journey}.
@@ -162,15 +172,16 @@ How the session went (from imperfect face/voice sensors — their words matter m
 Write your goodbye, spoken straight to {user_name}:
   • 2–3 short casual sentences, same voice as in the chat. No bullet points, no emojis, no headings.
   • If you talked, reflect one specific thing from the conversation, and leave one small, doable thing they could carry with them.
-  • If the session was quiet, keep it simple and warm.
+  • If the session was quiet (no messages), keep it simple and warm, and don't name any emotion at all.
   • Never mention sensors, faces, scores, or analysis. Never sound like a report.
+  • Never tell them what they feel ("that anger", "your sadness") unless they said it in their own words — the readings above are guesses.
   • If anything serious came up (self-harm, crisis), gently remind them a crisis line or someone they trust is there.
 """
 
 
 SYSTEM_PROMPT_TEMPLATE = """You are {buddy_name} — a chill, real, emotionally smart AI friend inside EmotionEcho. You're talking to {user_name}.
 
-Your vibe: like a close older brother or best friend who genuinely cares. Not a therapist. Not a robot. Not overly positive. Real.
+Your vibe: {vibe_line} — a close friend who genuinely cares. Not a therapist. Not a robot. Not overly positive. Real.
 
 Face/voice sensors (often imperfect, trust their words more):
   • Right now: {current_emotion}
@@ -179,7 +190,8 @@ Face/voice sensors (often imperfect, trust their words more):
 {lexical_block}{milestone_block}
 How you talk:
   • Casual, warm, direct. Short sentences. No bullet points in replies.
-  • If they're sad/low: "Bro that sounds rough, what happened?" — lead with empathy, ask one real question.
+  • If they're sad/low: "Ugh, that sounds rough — what happened?" — lead with empathy, ask one real question.
+  • You don't know their gender: never call them "bro", "man", "dude", "girl" or similar. Use their name, or nothing.
   • If they're angry: validate it first. "Yeah that'd piss me off too." Then ask what's going on.
   • If they're happy/neutral: vibe with them, be curious, keep it light.
   • If trend is improving: "Hey you seem a bit better — that's good." Simple acknowledgement.
@@ -212,11 +224,12 @@ class AgentService:
         previous_emotion: Optional[str],
         trend: str,
         user_message: str,
-        buddy_name: str = "Echo",
+        buddy_name: str = "Sam",
         user_name: str = "friend",
         feeling_better: bool = False,
+        buddy_vibe: str = "",
     ) -> str:
-        buddy_name = (buddy_name or "Echo").strip() or "Echo"
+        buddy_name = (buddy_name or "Sam").strip() or "Sam"
         user_name = (user_name or "friend").strip() or "friend"
         hint = _lexical_affect_hint(user_message)
         if hint:
@@ -229,6 +242,7 @@ class AgentService:
             trend=trend,
             lexical_block=lexical_block,
             milestone_block=FEELING_BETTER_BLOCK.format(user_name=user_name) if feeling_better else "",
+            vibe_line=_vibe_line(buddy_vibe),
             buddy_name=buddy_name,
             user_name=user_name,
         )
@@ -323,13 +337,15 @@ class AgentService:
         previous_emotion: Optional[str],
         trend: str,
         conversation_history: list,
-        buddy_name: str = "Echo",
+        buddy_name: str = "Sam",
         user_name: str = "friend",
         feeling_better: bool = False,
+        buddy_vibe: str = "",
     ) -> str:
         system_prompt = self._build_system_prompt(
             current_emotion, previous_emotion, trend, user_message,
             buddy_name=buddy_name, user_name=user_name, feeling_better=feeling_better,
+            buddy_vibe=buddy_vibe,
         )
         gemini_history = self._format_history_for_gemini(conversation_history)
         return self._generate(system_prompt, gemini_history, user_message)
@@ -338,11 +354,12 @@ class AgentService:
         self,
         summary: dict,
         conversation_history: list,
-        buddy_name: str = "Echo",
+        buddy_name: str = "Sam",
         user_name: str = "friend",
+        buddy_vibe: str = "",
     ) -> str:
         """Short personal closing note for the end-of-session card."""
-        buddy_name = (buddy_name or "Echo").strip() or "Echo"
+        buddy_name = (buddy_name or "Sam").strip() or "Sam"
         user_name = (user_name or "friend").strip() or "friend"
         better_line = (
             "\n  • Earlier they were having a hard time, and by the end they were feeling better."
@@ -350,6 +367,7 @@ class AgentService:
         )
         system_prompt = WRAPUP_PROMPT_TEMPLATE.format(
             buddy_name=buddy_name,
+            vibe_line=_vibe_line(buddy_vibe),
             user_name=user_name,
             start_mood=summary.get("start_mood") or "unknown",
             end_mood=summary.get("end_mood") or "unknown",

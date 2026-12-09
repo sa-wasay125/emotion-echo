@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="css/main.css?v=10b"/>
+  <link rel="stylesheet" href="css/main.css?v=11c"/>
   <style>
 
     /* ── Layout ── */
@@ -437,9 +437,10 @@
       display: flex; align-items: center; justify-content: center;
       padding: 1rem;
       background: rgba(8,7,12,0.6); backdrop-filter: blur(6px);
-      opacity: 0; pointer-events: none; transition: opacity 0.3s;
+      opacity: 0; pointer-events: none; visibility: hidden;
+      transition: opacity 0.3s, visibility 0s linear 0.3s;
     }
-    .wrapup-overlay.open { opacity: 1; pointer-events: auto; }
+    .wrapup-overlay.open { opacity: 1; pointer-events: auto; visibility: visible; transition: opacity 0.3s; }
     .wrapup-card {
       width: 100%; max-width: 440px; max-height: calc(100vh - 2rem); overflow-y: auto;
       background: rgba(22,20,30,0.96);
@@ -667,15 +668,15 @@
 </div>
 
 <!-- Scripts -->
-<script src="js/config.js?v=10b"></script>
-<script src="js/session.js?v=10b"></script>
-<script src="js/avatar.js?v=10b"></script>
-<script src="js/voice.js?v=10b"></script>
-<script src="js/ui.js?v=10b"></script>
-<script src="js/emotion.js?v=10b"></script>
-<script src="js/chat.js?v=10b"></script>
-<script src="js/analytics.js?v=10b"></script>
-<script src="js/app.js?v=10b"></script>
+<script src="js/config.js?v=11c"></script>
+<script src="js/session.js?v=11c"></script>
+<script src="js/avatar.js?v=11c"></script>
+<script src="js/voice.js?v=11c"></script>
+<script src="js/ui.js?v=11c"></script>
+<script src="js/emotion.js?v=11c"></script>
+<script src="js/chat.js?v=11c"></script>
+<script src="js/analytics.js?v=11c"></script>
+<script src="js/app.js?v=11c"></script>
 
 </body>
 </html>

@@ -101,7 +101,8 @@ const chatService = (() => {
         body: JSON.stringify({
           session_id:   session.id,
           user_message: text,
-          buddy_name:   localStorage.getItem('ee_avatar_name') || 'Echo',
+          buddy_name:   localStorage.getItem('ee_avatar_name') || 'Sam',
+          buddy_vibe:   localStorage.getItem('ee_avatar_vibe') || '',
           user_name:    localStorage.getItem('ee_user_name') || 'friend',
         }),
       });
