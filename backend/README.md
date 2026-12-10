@@ -5,7 +5,7 @@ FastAPI backend for multimodal emotion detection and empathetic AI conversation.
 ## 🎯 Features
 
 - **Emotion Detection**: Analyze emotions from face images and voice audio
-- **AI Agent**: Empathetic conversational agent using Claude
+- **AI Agent**: Empathetic conversational agent using Google Gemini
 - **Session Management**: Track emotional progress over conversations
 - **Multimodal Fusion**: Combine face + audio for more accurate detection
 
@@ -39,7 +39,7 @@ nano .env  # or use any editor
 ```
 
 **Required:**
-- `ANTHROPIC_API_KEY` - Get from [https://console.anthropic.com/](https://console.anthropic.com/)
+- `GEMINI_API_KEY` - Get from [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey)
 
 ---
 
@@ -176,7 +176,7 @@ backend/
 ├── services/
 │   ├── __init__.py
 │   ├── ml_service.py       # ML model inference
-│   ├── agent_service.py    # AI agent (Claude)
+│   ├── agent_service.py    # AI agent (Gemini)
 │   └── session_service.py  # Session management
 │
 ├── models/
@@ -197,15 +197,14 @@ backend/
 Edit `.env` to customize:
 
 ### API Keys
-- `ANTHROPIC_API_KEY` - Claude API key (required)
-- `OPENAI_API_KEY` - GPT API key (optional)
+- `GEMINI_API_KEY` - Gemini API key (required)
 
 ### ML Models
 - `ML_PATH` - Path to ml/ folder
 - `FACE_MODEL`, `AUDIO_MODEL`, `FUSION_MODEL` - Model file paths
 
 ### Agent Settings
-- `AGENT_MODEL` - Claude model version
+- `AGENT_MODEL` - Gemini model (default `gemini-2.5-flash`)
 - `AGENT_MAX_TOKENS` - Max response length
 - `AGENT_TEMPERATURE` - Response creativity (0-1)
 
@@ -345,8 +344,8 @@ ls ../ml/models/*/best_model.pth
 **Error:** `Agent service unavailable`
 
 **Fix:**
-- Check `ANTHROPIC_API_KEY` in `.env`
-- Verify API key is valid: https://console.anthropic.com/
+- Check `GEMINI_API_KEY` in `.env`
+- Verify the key is valid: https://aistudio.google.com/apikey
 
 ### Import Errors
 
@@ -374,7 +373,7 @@ cd ../ml && pip install -r requirements.txt
 - [ ] Installed backend dependencies
 - [ ] Installed ML dependencies
 - [ ] Created `.env` from `.env.example`
-- [ ] Added ANTHROPIC_API_KEY to `.env`
+- [ ] Added GEMINI_API_KEY to `.env`
 - [ ] ML models exist in `../ml/models/`
 - [ ] Created `temp_uploads/` folder
 
