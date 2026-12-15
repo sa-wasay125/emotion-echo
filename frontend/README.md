@@ -1,102 +1,82 @@
 # EmotionEcho — Frontend
 
-Vanilla HTML/CSS/JS frontend for the EmotionEcho multimodal emotion detection app.  
-**No build step. No npm. Drop in and serve.**
+Plain HTML, CSS and JavaScript. **No build step and no npm:** serve the folder and open it.
 
----
+## Pages
+
+| Page | What it is |
+| :-- | :-- |
+| `onboarding.html` | First run, five steps: welcome, your name, your buddy (with how they'd say hi), a camera and mic check, and a ready screen |
+| `index.html` | The call screen: your camera tile, your buddy's tile, the control dock, the chat drawer and the session wrap-up card |
+| `profile.html` | Your stats, overall mood mix, session history and settings (name, buddy, spoken replies, clearing data) |
 
 ## Structure
 
 ```
 frontend/
-├── index.html          # Entry point
+├── onboarding.html
+├── index.html
+├── profile.html
 ├── css/
-│   └── main.css        # All styles (tokens, layout, components)
+│   └── theme.css       design tokens, fonts, shared components
 └── js/
-    ├── config.js       # API base URL + constants
-    ├── session.js      # Session ID management
-    ├── emotion.js      # Camera capture + /emotion/realtime polling
-    ├── chat.js         # /chat/message + message rendering
-    ├── analytics.js    # Emotion history, stats, bar chart
-    ├── ui.js           # Toast, status bar, emotion card, ambience
-    └── app.js          # Orchestrator — wires everything together
+    ├── config.js       API base URL, endpoints, emotion list
+    ├── buddies.js      the six buddies (name, vibe, colour), shared by every page
+    ├── session.js      session ID
+    ├── avatar.js       the buddy's animated SVG face
+    ├── voice.js        spoken replies (Web Speech API) + lip-sync hooks
+    ├── emotion.js      camera/mic capture, /emotion/realtime every 10s
+    ├── chat.js         /chat/message, message bubbles, choice chips
+    ├── app.js          call screen: wires everything together, wrap-up
+    ├── onboarding.js   onboarding steps, camera/mic check, history-aware back
+    └── profile.js      profile page
 ```
 
----
+Page-specific styles live in a `<style>` block in each HTML file; shared tokens and components are in `css/theme.css`.
 
-## Quick Start
+## Run it
 
-### 1. Configure backend URL
+```bash
+# from the frontend/ folder
+python -m http.server 5500
+```
 
-Edit `js/config.js`:
+Open http://localhost:5500. The backend's default CORS settings already allow this origin.
+
+The frontend talks to `http://localhost:8000` by default. To point it at a backend on another port, run this in the browser console:
+
 ```js
-API_BASE: 'http://localhost:8000',  // ← change for production
+localStorage.setItem('ee_api_base', 'http://localhost:8010')
 ```
 
-### 2. Serve the frontend
+## What's stored in the browser
 
-Use any static file server. Examples:
+Everything below lives in `localStorage` and never leaves the browser, except the name and buddy, which are sent along with chat messages so the buddy can use them.
 
-```bash
-# Python (from the frontend/ directory)
-python -m http.server 5173
+| Key | Holds |
+| :-- | :-- |
+| `ee_onboarding_done` | onboarding finished |
+| `ee_user_name` | your name |
+| `ee_avatar_id`, `ee_avatar_name`, `ee_avatar_vibe`, `ee_avatar_emoji` | your buddy |
+| `ee_voice_enabled` | spoken replies on (`1`) or off (`0`) |
+| `ee_session_history` | the last 30 session summaries, saved at each wrap-up |
+| `ee_api_base` | optional backend URL override (dev) |
 
-# Node.js (npx, no install needed)
-npx serve .
+## Screen sizes
 
-# VS Code: Live Server extension → right-click index.html → Open with Live Server
-```
+Every page works from 320px phones up. On the call screen:
 
-Then open `http://localhost:5173` in your browser.
+- **Desktop:** your tile, your buddy's tile, and the chat as a third column.
+- **Tablets / small laptops (≤1000px):** the chat floats over your tile.
+- **Phones (≤760px):** your buddy fills the screen and your camera becomes a picture-in-picture; the chat and the wrap-up open as full-screen sheets.
+- **Phones in landscape:** compact top bar and dock, tiles side by side.
 
-### 3. Start the backend
+Safe areas (notches, home indicator) are respected, and text inputs are 16px on phones so iOS doesn't zoom in.
 
-```bash
-cd backend
-uvicorn main:app --reload --port 8000
-```
+## Caching
 
-Make sure CORS allows `http://localhost:5173` (already in `backend/config.py`).
+Script and stylesheet tags carry a `?v=` version. Bump it after editing a file, or browsers may keep running the old copy.
 
----
+## Browser support
 
-## Features
-
-| Feature | Description |
-|---|---|
-| **Webcam Capture** | Mirrors the video feed; captures a JPEG every N seconds |
-| **Audio (optional)** | Toggle to record a 3-second audio clip alongside face |
-| **Realtime Detection** | Polls `/emotion/realtime` — face required, audio optional |
-| **Emotion Card** | Animated glyph, name, confidence bar per emotion |
-| **Ambient Background** | Background orbs shift colour with detected emotion |
-| **Empathetic Chat** | Full conversation via `/chat/message` with Gemini agent |
-| **Emotion Ribbon** | Shows current emotion + trend above the chat |
-| **Analytics Panel** | Bar chart of emotion frequency, trend, dominant emotion |
-| **Session Stats** | Message count, scan count, duration, average confidence |
-| **Keyboard Shortcut** | `Ctrl/Cmd + Enter` to toggle session |
-
----
-
-## Emotion Labels
-
-The fusion model outputs 7 emotions:  
-`angry · disgust · fearful · happy · neutral · sad · surprised`
-
----
-
-## Production Deployment
-
-For production (e.g. Vercel/Netlify static hosting):
-
-1. Update `CONFIG.API_BASE` in `js/config.js` to your hosted backend URL
-2. Ensure the backend `CORS_ORIGINS` includes your frontend domain
-3. Deploy the `frontend/` folder as a static site
-
----
-
-## Browser Requirements
-
-- Chrome / Edge 89+ (WebRTC + MediaRecorder)
-- Firefox 86+ 
-- Safari 15.4+ (limited MediaRecorder support — audio may not work on Safari)
-- HTTPS required in production for camera access
+A current Chrome, Edge, Firefox or Safari. Camera and mic need `localhost` or HTTPS. Spoken replies use the browser's built-in speech; in a browser without it, the voice button is disabled.

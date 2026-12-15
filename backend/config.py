@@ -4,15 +4,12 @@ Handles environment variables and application settings.
 """
 
 from pydantic_settings import BaseSettings
-from pathlib import Path
-from typing import Optional
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     # API Keys
-    OPENAI_API_KEY: Optional[str] = None
     GOOGLE_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
 
@@ -22,12 +19,6 @@ class Settings(BaseSettings):
     AUDIO_MODEL: str = "models/audio_model/best_model.pth"
     FUSION_MODEL: str = "models/fusion_model/best_model.pth"
 
-    # File Upload Settings
-    UPLOAD_DIR: str = "temp_uploads"
-    MAX_FILE_SIZE: int = 10_000_000  # 10MB
-    ALLOWED_IMAGE_TYPES: set = {"image/jpeg", "image/png", "image/jpg"}
-    ALLOWED_AUDIO_TYPES: set = {"audio/wav", "audio/mpeg", "audio/mp3"}
-
     # Agent Settings (Gemini) — override in .env; 2.0-flash free tier is often exhausted (429)
     AGENT_MODEL: str = "gemini-2.5-flash"
     AGENT_MAX_TOKENS: int = 1024
@@ -35,7 +26,6 @@ class Settings(BaseSettings):
 
     # Session Settings
     SESSION_TIMEOUT: int = 3600
-    MAX_CONVERSATION_LENGTH: int = 50
 
     # Application Settings
     APP_NAME: str = "EmotionEcho"
@@ -53,6 +43,3 @@ class Settings(BaseSettings):
 
 # Global settings instance
 settings = Settings()
-
-# Create upload directory if it doesn't exist
-Path(settings.UPLOAD_DIR).mkdir(exist_ok=True)

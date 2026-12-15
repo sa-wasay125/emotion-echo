@@ -7,12 +7,16 @@ You have **3 production-ready inference scripts** + **3 trained models**:
 ### Inference Scripts (ml/)
 1. **`predict_face.py`** - Face emotion detection
 2. **`predict_audio.py`** - Audio emotion detection  
-3. **`predict_fusion.py`** - Multimodal fusion (recommended)
+3. **`predict_fusion.py`** - Multimodal fusion (what the backend uses)
 
 ### Trained Models (ml/models/)
-1. **`face_model/best_model.pth`** - ViT-based face model (100% test accuracy)
-2. **`audio_model/best_model.pth`** - CNN audio model (54.6% validation)
-3. **`fusion_model/best_model.pth`** - MLP fusion (97.3% validation)
+1. **`face_model/best_model.pth`** - ViT (`google/vit-base-patch16-224`) fine-tuned on FER2013
+2. **`audio_model/best_model.pth`** - CNN on log-mel spectrograms, trained on RAVDESS
+3. **`fusion_model/best_model.pth`** - MLP fusion (optional; see below)
+
+> **Accuracy:** the checkpoints don't store evaluation metrics and the datasets aren't in the repo, so no accuracy figures are claimed here. Re-run evaluation with the training scripts before quoting numbers.
+>
+> **Fusion:** live inference uses **weighted late fusion** (0.75 face, 0.25 voice) over each model's probabilities. When probed, the MLP returned the face model's top emotion regardless of audio, with near-1.0 confidence, so it's only used with `fusion_strategy='mlp'`. The weighted path also skips frames with no detectable face (`require_face=True`).
 
 ---
 
@@ -99,7 +103,7 @@ def predict_emotion(face_path, audio_path):
 
 ## 📊 API Response Format
 
-### Fusion Prediction (Recommended)
+### Fusion Prediction
 
 ```python
 result = predict_fusion_emotion(face_path='face.jpg', audio_path='audio.wav')
@@ -108,11 +112,11 @@ result = predict_fusion_emotion(face_path='face.jpg', audio_path='audio.wav')
 {
     'success': True,
     'emotion': 'happy',                    # Final fused emotion
-    'confidence': 0.97,                    # Fusion confidence (0-1)
+    'confidence': 0.71,                    # Fusion confidence (0-1)
     'probabilities': {                     # All emotion probabilities
-        'happy': 0.97,
-        'neutral': 0.02,
-        'sad': 0.01,
+        'happy': 0.71,
+        'neutral': 0.18,
+        'sad': 0.05,
         # ... (7 emotions total)
     },
     'face_emotion': 'happy',               # Face-only prediction

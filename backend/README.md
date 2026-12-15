@@ -1,382 +1,139 @@
-# EmotionEcho Backend
+# EmotionEcho — Backend
 
-FastAPI backend for multimodal emotion detection and empathetic AI conversation.
+FastAPI service that reads a user's mood from a camera frame (and optionally a short voice clip), keeps per-session mood state, and generates the buddy's replies with Google Gemini.
 
-## 🎯 Features
+## What it does
 
-- **Emotion Detection**: Analyze emotions from face images and voice audio
-- **AI Agent**: Empathetic conversational agent using Google Gemini
-- **Session Management**: Track emotional progress over conversations
-- **Multimodal Fusion**: Combine face + audio for more accurate detection
+- **Mood reads:** runs the face model (ViT, FER2013) and the voice model (CNN on log-mel spectrograms, RAVDESS), then blends them with weighted late fusion (0.75 face, 0.25 voice).
+- **Session state:** smooths the last three reads, ignores reads under 40% confidence, tracks whether the user hit a low point and whether they've recovered (the one-time "feeling better" moment).
+- **Conversation:** builds a prompt from the user's message, their current mood and trend, the buddy's personality and the recent conversation, then calls Gemini.
+- **Wrap-up:** summarizes the session and asks Gemini for a short closing note, falling back to a template if Gemini is unavailable.
 
----
+Sessions live in memory and expire after an hour of inactivity. Uploaded frames and clips are written to a temporary file for inference and deleted straight after.
 
-## 📦 Installation
+## Setup
 
-### 1. Install Dependencies
-
-```bash
-cd backend
-pip install -r requirements.txt
-```
-
-### 2. Install ML Dependencies
+From the **project root** (not `backend/`), in the conda env `ee`:
 
 ```bash
-cd ../ml
-pip install -r requirements.txt
-cd ../backend
+pip install -r ml/requirements.txt -r backend/requirements.txt
 ```
 
-### 3. Configure Environment
+Create `backend/.env`:
+
+```ini
+GEMINI_API_KEY=your-key-here
+```
+
+The model weights aren't in the repository. Put them at:
+
+```
+ml/models/face_model/best_model.pth
+ml/models/audio_model/best_model.pth
+ml/models/fusion_model/best_model.pth   # optional; only used with fusion_strategy='mlp'
+```
+
+## Run
 
 ```bash
-# Copy example env file
-cp .env.example .env
-
-# Edit .env and add your API keys
-nano .env  # or use any editor
+python -m backend.main
 ```
 
-**Required:**
-- `GEMINI_API_KEY` - Get from [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey)
+It serves on port 8000. Set `PORT` to change it (for example `PORT=8010`). Interactive API docs are at `/docs`.
 
----
+Run it as a module from the project root: the code imports `backend.*` and loads `backend/.env` from there, so `uvicorn main:app` inside `backend/` won't work.
 
-## 🚀 Quick Start
+## Settings
 
-### Run the Server
+All optional except the API key. Set them in `backend/.env`.
 
-```bash
-# From backend/ directory
-python main.py
+| Setting | Default | What it does |
+| :-- | :-- | :-- |
+| `GEMINI_API_KEY` | — | Gemini API key (`GOOGLE_API_KEY` also works) |
+| `AGENT_MODEL` | `gemini-2.5-flash` | Model to try first; others are tried if it's over quota |
+| `AGENT_MAX_TOKENS` | `1024` | Max reply length |
+| `AGENT_TEMPERATURE` | `0.82` | Reply variety |
+| `SESSION_TIMEOUT` | `3600` | Seconds of inactivity before a session is dropped |
+| `ML_PATH` | `ml` | Path to the `ml/` folder |
+| `FACE_MODEL`, `AUDIO_MODEL`, `FUSION_MODEL` | `models/.../best_model.pth` | Weight paths, relative to `ML_PATH` |
+| `DEBUG` | `true` | Debug logging, auto-reload, and error details in 500 responses |
+| `CORS_ORIGINS` | localhost dev ports incl. `:5500` | Allowed frontend origins (a JSON list) |
 
-# Or with uvicorn
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
-```
+## Endpoints
 
-Server will start at: `http://localhost:8000`
+### `GET /health`
 
-### Access API Documentation
-
-- **Swagger UI**: http://localhost:8000/docs
-- **ReDoc**: http://localhost:8000/redoc
-
----
-
-## 📡 API Endpoints
-
-### Health Check
-
-```bash
-GET /health
-```
-
-**Response:**
 ```json
-{
-  "status": "healthy",
-  "app_name": "EmotionEcho",
-  "version": "1.0.0",
-  "ml_models_loaded": true,
-  "agent_available": true
-}
+{ "status": "healthy", "app_name": "EmotionEcho", "version": "1.0.0",
+  "ml_models_loaded": true, "agent_available": true, "timestamp": "..." }
 ```
 
-### Emotion Detection
+### `POST /emotion/realtime`
 
-```bash
-POST /emotion/detect
-Content-Type: multipart/form-data
+Multipart form: `session_id`, `face_image` (JPEG), optional `audio_file` (WAV).
 
-face_image: [JPG/PNG file]
-audio_file: [WAV/MP3 file]
-```
-
-**Response:**
 ```json
-{
-  "success": true,
-  "emotion": "happy",
-  "confidence": 0.97,
-  "mode": "fusion",
-  "face_emotion": "happy",
-  "face_confidence": 0.99,
-  "audio_emotion": "happy",
-  "audio_confidence": 0.85,
-  "probabilities": {
-    "happy": 0.97,
-    "neutral": 0.02,
-    "sad": 0.01
-  }
-}
+{ "emotion": "sad", "confidence": 0.62,
+  "raw_emotion": "sad", "raw_confidence": 0.58,
+  "counted": true, "mode": "fusion",
+  "face_emotion": "sad", "audio_emotion": "neutral",
+  "latency_ms": 184.2, "feeling_better": false }
 ```
 
-### Create Session
+`emotion` / `confidence` are the session-smoothed values. `counted` is false when the read was too uncertain to keep. If no face is in the frame, the response is `{ "emotion": null, "no_face": true, "counted": false, ... }` and nothing is stored.
 
-```bash
-POST /chat/session/create
-Content-Type: application/json
+### `POST /emotion/detect`
 
-{
-  "user_id": "optional_user_id"
-}
-```
+One-off detection with no session: multipart `face_image` and/or `audio_file`. Returns the fusion result (emotion, confidence, per-emotion probabilities, mode).
 
-**Response:**
+### `POST /chat/message`
+
 ```json
-{
-  "session_id": "uuid-here",
-  "message": "Session created successfully"
-}
+{ "session_id": "...", "user_message": "work has been a lot lately",
+  "buddy_name": "Mia", "buddy_vibe": "calm & gentle", "user_name": "Alex",
+  "opening_line": "Hi Alex. Let's slow down for a second. How are you feeling right now?" }
 ```
 
-### Multimodal Interaction (Main Endpoint)
+`opening_line` is the buddy's on-screen greeting. Send it with the first message of a session; it's added to the history (once) so the reply follows on from it.
 
-```bash
-POST /chat/multimodal
-Content-Type: multipart/form-data
-
-session_id: "uuid-here"
-user_message: "I'm feeling overwhelmed" (optional)
-face_image: [JPG/PNG file] (optional)
-audio_file: [WAV/MP3 file] (optional)
-```
-
-**Response:**
 ```json
-{
-  "session_id": "uuid-here",
-  "emotion": "sad",
-  "confidence": 0.89,
-  "emotion_mode": "fusion",
-  "agent_message": "I can hear that you're feeling overwhelmed...",
-  "should_continue": true,
-  "sentiment_improved": false,
-  "message_count": 3,
-  "emotion_trend": "stable"
-}
+{ "reply": "...",
+  "emotion_context": { "current": "sad", "previous": "neutral", "trend": "worsening" },
+  "feeling_better": false }
 ```
 
----
+`emotion_context.current` and `trend` are `null` until the session has a mood read. `feeling_better` is true on the one reply where the buddy acknowledges the user feeling better. Returns `429` with a `Retry-After` header when every Gemini model is over quota.
 
-## 🏗️ Project Structure
+### `POST /chat/wrapup`
+
+```json
+{ "session_id": "...", "buddy_name": "Mia", "buddy_vibe": "calm & gentle",
+  "user_name": "Alex", "duration_s": 412 }
+```
+
+```json
+{ "summary": { "duration_s": 412, "scans": 38, "messages": 6,
+               "emotion_counts": { "neutral": 14, "sad": 11, "happy": 9 },
+               "dominant": "neutral", "start_mood": "sad", "end_mood": "happy",
+               "valence_shift": 0.61, "journey": "improved",
+               "had_low": true, "feeling_better": true },
+  "closing_note": "...", "note_source": "agent" }
+```
+
+`journey` is `improved`, `steady` or `dipped`. `note_source` is `agent` or `fallback`. For an unknown session, `summary` and `closing_note` are `null`.
+
+## Layout
 
 ```
 backend/
-├── main.py                  # FastAPI app entry point
-├── config.py                # Configuration & settings
-├── requirements.txt         # Dependencies
-│
+├── main.py                  app, CORS, /health, startup
+├── config.py                settings from backend/.env
 ├── api/
-│   ├── __init__.py
-│   ├── emotion.py          # Emotion detection endpoints
-│   └── chat.py             # Chat & AI agent endpoints
-│
+│   ├── emotion.py           /emotion/realtime, /emotion/detect
+│   └── chat.py              /chat/message, /chat/wrapup (+ request models)
 ├── services/
-│   ├── __init__.py
-│   ├── ml_service.py       # ML model inference
-│   ├── agent_service.py    # AI agent (Gemini)
-│   └── session_service.py  # Session management
-│
-├── models/
-│   ├── __init__.py
-│   └── schemas.py          # Pydantic models
-│
-├── utils/
-│   ├── __init__.py
-│   └── file_handler.py     # File upload handling
-│
-└── temp_uploads/           # Temporary file storage
+│   ├── ml_service.py        loads the models once, runs inference
+│   ├── session_service.py   per-session mood state, smoothing, milestones, summary
+│   └── agent_service.py     Gemini prompts, model fallback, wrap-up note
+└── models/schemas.py        response model for /health
 ```
-
----
-
-## 🔧 Configuration
-
-Edit `.env` to customize:
-
-### API Keys
-- `GEMINI_API_KEY` - Gemini API key (required)
-
-### ML Models
-- `ML_PATH` - Path to ml/ folder
-- `FACE_MODEL`, `AUDIO_MODEL`, `FUSION_MODEL` - Model file paths
-
-### Agent Settings
-- `AGENT_MODEL` - Gemini model (default `gemini-2.5-flash`)
-- `AGENT_MAX_TOKENS` - Max response length
-- `AGENT_TEMPERATURE` - Response creativity (0-1)
-
-### Session Settings
-- `SESSION_TIMEOUT` - Session expiry (seconds)
-- `MAX_CONVERSATION_LENGTH` - Max messages per session
-
----
-
-## 🧪 Testing
-
-### Test Emotion Detection
-
-```bash
-curl -X POST "http://localhost:8000/emotion/detect" \
-  -F "face_image=@test_face.jpg" \
-  -F "audio_file=@test_audio.wav"
-```
-
-### Test Health
-
-```bash
-curl http://localhost:8000/health
-```
-
-### Test with Python
-
-```python
-import requests
-
-# Create session
-response = requests.post("http://localhost:8000/chat/session/create")
-session_id = response.json()["session_id"]
-
-# Multimodal interaction
-files = {
-    'face_image': open('face.jpg', 'rb'),
-    'audio_file': open('audio.wav', 'rb')
-}
-data = {
-    'session_id': session_id,
-    'user_message': 'I need someone to talk to'
-}
-
-response = requests.post(
-    "http://localhost:8000/chat/multimodal",
-    files=files,
-    data=data
-)
-
-print(response.json())
-```
-
----
-
-## 📝 Development
-
-### Run with Auto-reload
-
-```bash
-uvicorn main:app --reload
-```
-
-### View Logs
-
-Logs are printed to console with colored output.
-
-### Add New Endpoints
-
-1. Create route in `api/emotion.py` or `api/chat.py`
-2. Add Pydantic models in `models/schemas.py`
-3. Router is auto-included in `main.py`
-
----
-
-## 🚀 Deployment
-
-### Production Settings
-
-In `.env`:
-```bash
-DEBUG=False
-CORS_ORIGINS=["https://your-frontend-domain.com"]
-```
-
-### Run with Gunicorn
-
-```bash
-pip install gunicorn
-gunicorn main:app -w 4 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
-```
-
-### Docker (Optional)
-
-```dockerfile
-FROM python:3.10-slim
-
-WORKDIR /app
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY . .
-
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
-```
-
----
-
-## 🔒 Security
-
-- API keys in `.env` (never commit!)
-- File size limits enforced
-- CORS configured for allowed origins
-- Session timeout to prevent memory leaks
-- Temp file cleanup after each request
-
----
-
-## 🐛 Troubleshooting
-
-### ML Models Not Loading
-
-**Error:** `ML models not loaded`
-
-**Fix:**
-```bash
-# Check ML path is correct
-ls ../ml/models/
-
-# Ensure model files exist
-ls ../ml/models/*/best_model.pth
-```
-
-### Agent Not Available
-
-**Error:** `Agent service unavailable`
-
-**Fix:**
-- Check `GEMINI_API_KEY` in `.env`
-- Verify the key is valid: https://aistudio.google.com/apikey
-
-### Import Errors
-
-**Error:** `ModuleNotFoundError`
-
-**Fix:**
-```bash
-# Install all dependencies
-pip install -r requirements.txt
-cd ../ml && pip install -r requirements.txt
-```
-
----
-
-## 📞 Support
-
-**ML Issues:** Check `ml/README.md`  
-**API Documentation:** http://localhost:8000/docs  
-**Logs:** Console output (check for errors)
-
----
-
-## ✅ Checklist Before Running
-
-- [ ] Installed backend dependencies
-- [ ] Installed ML dependencies
-- [ ] Created `.env` from `.env.example`
-- [ ] Added GEMINI_API_KEY to `.env`
-- [ ] ML models exist in `../ml/models/`
-- [ ] Created `temp_uploads/` folder
-
----
-
-**Backend is ready! Start the server and test the endpoints.** 🚀

@@ -29,28 +29,9 @@ const CONFIG = {
   /** Emotions recognised by the fusion model */
   EMOTIONS: ['angry', 'disgust', 'fearful', 'happy', 'neutral', 'sad', 'surprised'],
 
-  /** Emoji glyphs per emotion */
-  EMOTION_GLYPHS: {
-    happy:    '😊',
-    sad:      '😢',
-    angry:    '😠',
-    fearful:  '😨',
-    disgust:  '🤢',
-    surprised:'😲',
-    neutral:  '😐',
-  },
 
-  /** CSS class per emotion (for colour coding) */
-  EMOTION_CLASS: {
-    happy:    'emo-happy',
-    sad:      'emo-sad',
-    angry:    'emo-angry',
-    fearful:  'emo-fearful',
-    disgust:  'emo-disgust',
-    surprised:'emo-surprised',
-    neutral:  'emo-neutral',
-  },
 
+  /** Colour class per emotion (css/theme.css) */
   FILL_CLASS: {
     happy:    'fill-happy',
     sad:      'fill-sad',

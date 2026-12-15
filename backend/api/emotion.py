@@ -62,7 +62,7 @@ async def realtime_emotion(
     - Called every 10–15 seconds by the frontend.
     - Runs ML models ONLY — no LLM, no heavy processing.
     - Updates session emotion history.
-    - Target latency: <300ms
+    - Kept light so it can run every few seconds.
     """
     face_path = audio_path = None
     start = time.time()

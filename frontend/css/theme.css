@@ -103,7 +103,7 @@ button { font: inherit; color: inherit; }
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
   height: 44px; padding: 0 1.3rem; border-radius: 999px;
   border: 1px solid var(--line-2); background: transparent; color: var(--paper);
-  font-size: 0.92rem; font-weight: 600; cursor: pointer;
+  font-size: 0.92rem; font-weight: 600; cursor: pointer; text-decoration: none;
   transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.12s;
 }
 .btn:hover { border-color: rgba(239, 230, 214, 0.28); }

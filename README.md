@@ -64,11 +64,12 @@ The pipeline is deliberately cautious, because a wrong read is worse than no rea
 
 ## What a session feels like
 
-1. **Pick a buddy.** Six buddies (Max, Sam, Leo, Mia, Jay, Ava), each with their own way of talking.
+1. **Pick a buddy.** Six buddies (Max, Sam, Leo, Mia, Jay, Ava), each with their own way of talking. Setup also checks your camera and mic up front, so the first session isn't interrupted by permission prompts.
 2. **Start a session.** Your buddy says hello. With camera access you get live mood reads; without it, the session falls back to chat only.
 3. **Talk.** Replies are shaped by your mood and how it is trending, and can be spoken aloud with lip-synced animation.
 4. **Feeling better.** Once you've been low during a session and then lift (by the sensors or in your own words), your buddy notices once and asks if you'd like to keep going or wrap up.
-5. **Wrap up.** You get a short summary of the session: where you started and ended, how your mood was spread over the session, and a closing note from your buddy. The last 30 summaries are kept in your browser.
+5. **Wrap up.** You get a short summary of the session: where you started and ended, how your mood was spread over the session, and a closing note from your buddy.
+6. **Look back.** Your profile page collects your last 30 sessions with their notes, your overall mood mix and how often you left feeling lighter. You can change your name, buddy and voice settings there too. All of it is stored in your browser.
 
 <table>
   <tr>
@@ -198,7 +199,7 @@ emotion-echo/
 │   │   ├── ml_service.py       loads models, runs inference
 │   │   ├── session_service.py  smoothing, low point, feeling-better, summary
 │   │   └── agent_service.py    Gemini prompts, buddy personalities, wrap-up note
-│   └── models/schemas.py       request / response models
+│   └── models/schemas.py       response models
 ├── ml/
 │   ├── models/                 face (ViT), audio (CNN), fusion definitions
 │   ├── preprocessing/          face crop + grayscale, mel spectrograms
@@ -207,8 +208,9 @@ emotion-echo/
 └── frontend/
     ├── onboarding.html         name + buddy picker
     ├── index.html              call screen
+    ├── profile.html            stats, session history, settings
     ├── css/theme.css           design tokens
-    └── js/                     camera, voice, avatar, chat, session modules
+    └── js/                     camera, voice, avatar, chat, buddies, profile
 ```
 
 <br/>
@@ -223,8 +225,10 @@ EmotionEcho is being built as a 16-day project.
 - [x] **Day 9:** silence gate for audio
 - [x] **Day 10:** feeling-better milestone and session wrap-up
 - [x] **Audit:** sensing accuracy, fusion weighting and flow fixes, plus a full UI redesign
-- [ ] **Day 11:** profile page and session history
-- [ ] **Days 12–16:** mood insights over time, responsive layout, tests, deployment
+- [x] **Day 11:** profile page with session history, stats and settings
+- [x] **Day 12:** onboarding polish: camera/mic check, buddy greetings, keyboard and back-button support
+- [x] **Day 13:** works on phones and tablets (picture-in-picture camera, full-screen chat, safe areas)
+- [ ] **Days 14–16:** error handling, performance, final polish and deployment
 
 <br/>
 

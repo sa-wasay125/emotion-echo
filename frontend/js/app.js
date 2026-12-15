@@ -8,9 +8,7 @@ const _buddyName  = localStorage.getItem('ee_avatar_name')  || 'Sam';
 const _userName   = localStorage.getItem('ee_user_name')    || 'there';
 
 // Each buddy has its own colour (onboarding); tints Sam's tile + avatar.
-const BUDDY_COLORS = { max: '#d9875c', sam: '#c9a46a', leo: '#cf6b55', mia: '#7fa3c7', jay: '#d9b44a', ava: '#8fae7e' };
-const _buddyColor = BUDDY_COLORS[localStorage.getItem('ee_avatar_id') || 'sam'] || BUDDY_COLORS.sam;
-document.documentElement.style.setProperty('--buddy', _buddyColor);
+document.documentElement.style.setProperty('--buddy', currentBuddy().color);
 
 // Show buddy in header
 const _bl = document.getElementById('buddyLabel');
@@ -25,6 +23,17 @@ const _sl = document.getElementById('samLabel');
 if (_sl) _sl.textContent = _buddyName;
 const _nct = document.getElementById('noCameraText');
 if (_nct) _nct.textContent = `Your camera is off. Start a session so ${_buddyName} can see how you're doing.`;
+
+// Profile link: your initial; leaving mid-session skips the wrap-up, so confirm.
+const _pi = document.getElementById('profileInitial');
+if (_pi) _pi.textContent = (_userName.trim().charAt(0) || '?').toUpperCase();
+const _pl = document.getElementById('profileLink');
+if (_pl) _pl.addEventListener('click', e => {
+  if ((sessionActive || sessionStarting) &&
+      !confirm("Leave this session? It ends without a wrap-up and won't be saved to your history.")) {
+    e.preventDefault();
+  }
+});
 
 // ── Init avatar ──
 Avatar.init('avatarContainer');
@@ -223,8 +232,12 @@ async function startSession() {
   sessionStarting = false;
 
   // Greeting message + spoken hello
-  chatService.appendSystem(`${_buddyName} joined. Say whatever's on your mind.`);
-  speakAsSam(`Hey ${_userName}, I'm ${_buddyName}. I'm right here — talk to me whenever.`);
+  // Each buddy opens in their own voice (same line onboarding previewed).
+  const hello = buddyHello(currentBuddy(), _userName);
+  chatService.appendSystem(`${_buddyName} joined.`);
+  chatService.appendAssistant(hello);
+  chatService.setOpening(hello);
+  speakAsSam(hello);
 
   // Open chat panel
   setTimeout(openChat, 600);

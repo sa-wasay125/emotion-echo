@@ -2,14 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#12100d"/>
   <title>EmotionEcho</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..700,0..100;1,9..144,300..700,0..100&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="css/theme.css?v=12"/>
+  <link rel="stylesheet" href="css/theme.css?v=16"/>
   <style>
-    body { height: 100vh; overflow: hidden; display: grid; grid-template-rows: 64px 1fr 88px; }
+    body { height: 100vh; height: 100dvh; overflow: hidden; display: grid; grid-template-rows: 64px 1fr 88px; }
 
     /* ── Top bar ─────────────────────────────────────────────── */
     .topbar {
@@ -30,6 +31,13 @@
     .trail .mood-dot:last-child { width: 10px; height: 10px; box-shadow: 0 0 0 3px rgba(239,230,214,0.06); }
     .trail:empty::after { content: "—"; color: var(--paper-3); font-size: 0.8rem; }
 
+    .topbar-right { display: flex; align-items: center; gap: 16px; }
+    .profile-link {
+      width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+      background: var(--tile-2); border: 1px solid var(--line-2); color: var(--paper); text-decoration: none;
+      font-family: var(--serif); font-size: 0.95rem; font-weight: 560; transition: border-color 0.2s, background 0.2s;
+    }
+    .profile-link:hover { background: var(--raise); border-color: rgba(239,230,214,0.3); }
     .status { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--paper-2); white-space: nowrap; }
     .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--paper-3); transition: background 0.3s; }
     .status-dot.active { background: #9cc28a; box-shadow: 0 0 0 4px rgba(156,194,138,0.14); }
@@ -279,14 +287,107 @@
     @keyframes breathe { 50% { opacity: 0.45; } }
     .wu-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
-    /* ── Narrow screens (full pass on Day 13) ────────────────── */
-    @media (max-width: 860px) {
-      body { grid-template-rows: 58px 1fr 80px; }
-      .mood-strip, .with-buddy { display: none; }
-      .stage, .stage:has(.chat-panel.open) { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
-      .chat-panel { position: fixed; inset: 58px 10px 86px; z-index: 50; }
+    /* ── Responsive (Day 13) ─────────────────────────────────── */
+
+    /* Touch screens: no hover tooltips (they stick after a tap). */
+    @media (hover: none) { .dock-btn[data-tip]:hover::after { display: none; } }
+
+    /* Tablets and small laptops: the chat floats over the tiles instead of squeezing them. */
+    @media (max-width: 1000px) {
+      .mood-strip { display: none; }
+      .stage, .stage:has(.chat-panel.open) { grid-template-columns: 1fr 1fr; }
+      .tile--buddy { order: -1; }   /* buddy on the left, so the drawer covers your tile, not theirs */
+      .chat-panel {
+        position: fixed; z-index: 40; top: 64px; bottom: 88px; right: 16px;
+        width: min(380px, calc(100% - 32px)); box-shadow: 0 24px 60px rgba(0,0,0,0.5);
+      }
+    }
+
+    /* Phones: the buddy fills the screen, your camera is a picture-in-picture. */
+    @media (max-width: 760px) {
+      body { grid-template-rows: auto 1fr auto; }
+      .topbar { height: calc(54px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 14px 0; }
+      .with-buddy { display: none; }
+      .topbar-right { gap: 12px; }
+      .status { font-size: 0.78rem; }
+
+      .stage, .stage:has(.chat-panel.open) { display: block; position: relative; padding: 0 10px; }
+      .tile--buddy { position: absolute; inset: 0 10px; }
+      .avatar-wrap { padding: 36px 16px 76px; }
+      #avatarContainer { width: min(68%, 260px); }
+
+      .tile--you {
+        position: absolute; z-index: 3; top: 12px; right: 22px;
+        width: 31%; max-width: 150px; aspect-ratio: 3 / 4; border-radius: 16px;
+        border-color: var(--line-2); box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      }
+      .tile--you .camera-off p, .tile--you .tile-top, .tile--you .who { display: none; }
+      .tile--you .camera-off svg { width: 24px; height: 24px; }
+      .tile--you .nametag { left: 6px; right: 6px; bottom: 6px; }
+      .tile--you .mood-chip { height: 24px; padding: 0 8px; gap: 6px; font-size: 0.7rem; max-width: 100%; }
+      .tile--you .mood-chip .conf { display: none; }
+
+      .chat-panel {
+        top: 0; right: 0; bottom: 0; left: 0; width: auto; z-index: 80;
+        border-radius: 0; border: none; box-shadow: none;
+        padding-top: env(safe-area-inset-top);
+        transform: translateY(18px);
+      }
+      .chat-head { padding: 12px 10px 12px 18px; }
+      .chat-head .icon-btn { width: 44px; height: 44px; }
+      .chat-messages { padding: 16px 12px 10px; }
+      .msg { max-width: 88%; }
+      .chat-input-row { padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); }
+      .chat-input { font-size: 16px; }   /* 16px+ stops iOS zooming into the field */
+
+      .dock { gap: 8px; padding: 10px 10px calc(12px + env(safe-area-inset-bottom)); }
+      .dock-sep { display: none; }
       .dock-btn { width: 46px; height: 46px; }
-      .session-btn { height: 46px; padding: 0 18px; }
+      .dock-btn svg { width: 20px; height: 20px; }
+      .session-btn { height: 46px; padding: 0 18px; font-size: 0.88rem; }
+
+      .wrapup-overlay { align-items: flex-end; padding: 0; }
+      .wrapup-card {
+        max-width: none; border-radius: 26px 26px 0 0; border-bottom: none;
+        max-height: 92vh; max-height: 92dvh;
+        padding: 24px 20px calc(18px + env(safe-area-inset-bottom));
+        transform: translateY(40px);
+      }
+      .wu-title { font-size: 1.4rem; }
+      .wu-head { flex-direction: column; gap: 4px; }
+      .wu-arc { gap: 10px; }
+      .wu-disc { width: 28px; height: 28px; }
+      .wu-stat b { font-size: 1.25rem; }
+      .wu-stat + .wu-stat { padding-left: 12px; }
+      .wu-actions .btn { flex: 1; }
+    }
+
+    /* Small phones (iPhone SE 1st gen, small Androids). */
+    @media (max-width: 350px) {
+      .dock { gap: 6px; }
+      .dock-btn { width: 42px; height: 42px; }
+      .session-btn { padding: 0 14px; font-size: 0.84rem; }
+      .status #statusText { display: none; }
+    }
+
+    /* Phones on their side: short screen, tiles side by side, compact chrome. */
+    @media (max-height: 520px) and (orientation: landscape) {
+      body { grid-template-rows: 46px 1fr 62px; }
+      .topbar { height: 46px; padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }
+      .with-buddy, .mood-strip { display: none; }
+      .stage, .stage:has(.chat-panel.open) { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 max(12px, env(safe-area-inset-left)); }
+      .tile--you, .tile--buddy { position: relative; inset: auto; top: auto; right: auto; width: auto; max-width: none; aspect-ratio: auto; box-shadow: none; }
+      .tile--you .camera-off p { display: block; font-size: 0.8rem; }
+      .tile--you .who { display: inline-flex; }
+      .avatar-wrap { padding: 12px 12px 50px; }
+      #avatarContainer { width: auto; height: 100%; max-height: 100%; }
+      .nametag .who, .mood-chip { height: 28px; font-size: 0.78rem; }
+      .chat-panel { top: 0; bottom: 0; right: 0; left: auto; width: min(420px, 60%); border-radius: 0; transform: translateX(18px); }
+      .dock { padding: 6px 12px max(6px, env(safe-area-inset-bottom)); }
+      .dock-btn { width: 42px; height: 42px; }
+      .session-btn { height: 42px; }
+      .wrapup-overlay { align-items: center; padding: 10px; }
+      .wrapup-card { max-height: calc(100dvh - 20px); border-radius: 22px; border-bottom: 1px solid var(--line-2); }
     }
   </style>
 </head>
@@ -311,9 +412,14 @@
     <div class="trail" id="emotionTrail"></div>
   </div>
 
-  <div class="status" role="status">
-    <span class="status-dot" id="statusDot"></span>
-    <span id="statusText">Connecting…</span>
+  <div class="topbar-right">
+    <div class="status" role="status">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Connecting…</span>
+    </div>
+    <a class="profile-link" id="profileLink" href="profile.html" aria-label="Your profile and session history" title="Profile and history">
+      <span id="profileInitial">?</span>
+    </a>
   </div>
 </header>
 
@@ -450,14 +556,13 @@
   </div>
 </div>
 
-<script src="js/config.js?v=12"></script>
-<script src="js/session.js?v=12"></script>
-<script src="js/avatar.js?v=12"></script>
-<script src="js/voice.js?v=12"></script>
-<script src="js/ui.js?v=12"></script>
-<script src="js/emotion.js?v=12"></script>
-<script src="js/chat.js?v=12"></script>
-<script src="js/analytics.js?v=12"></script>
-<script src="js/app.js?v=12"></script>
+<script src="js/config.js?v=16"></script>
+<script src="js/buddies.js?v=16"></script>
+<script src="js/session.js?v=16"></script>
+<script src="js/avatar.js?v=16"></script>
+<script src="js/voice.js?v=16"></script>
+<script src="js/emotion.js?v=16"></script>
+<script src="js/chat.js?v=16"></script>
+<script src="js/app.js?v=16"></script>
 </body>
 </html>

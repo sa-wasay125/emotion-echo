@@ -8,6 +8,8 @@ import time
 from collections import Counter, deque
 from typing import Optional
 
+from backend.config import settings
+
 # Valence scores for trend calculation (higher = more positive)
 EMOTION_VALENCE = {
     "happy":     1.0,
@@ -26,7 +28,7 @@ EMOTION_HISTORY_LIMIT = 10   # max readings in the rolling window (trend / smoot
 TREND_WINDOW = 5             # last N readings used for trend
 SMOOTH_WINDOW = 3            # confidence-weighted vote over last N scans → stable label for UI + agent
 MIN_CONFIDENCE = 0.40        # below this a reading is too unsure to count (7 classes: chance ≈ 0.14)
-SESSION_TTL_SECONDS = 3600   # sessions expire after 1 hour of inactivity
+SESSION_TTL_SECONDS = settings.SESSION_TIMEOUT   # inactivity before a session expires (default 1h)
 READING_LOG_LIMIT = 720      # full-session log for the wrap-up summary (~2h at 10s scans)
 RECOVERY_READINGS = 3        # consecutive non-negative readings after a low point = recovered
 

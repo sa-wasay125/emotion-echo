@@ -13,6 +13,7 @@ const chatService = (() => {
   const ribbon      = document.getElementById('emotionRibbon');
 
   let messageCount = 0;
+  let opening = '';   // buddy greeting, sent with the first message only
   let onMessageReceived = () => {};
 
   /* ── Helpers ─────────────────────────────────────────────────── */
@@ -104,8 +105,10 @@ const chatService = (() => {
           buddy_name:   localStorage.getItem('ee_avatar_name') || 'Sam',
           buddy_vibe:   localStorage.getItem('ee_avatar_vibe') || '',
           user_name:    localStorage.getItem('ee_user_name') || 'friend',
+          opening_line: opening,
         }),
       });
+      opening = '';   // the backend has it in the session history now
 
       showTyping(false);
 
@@ -158,6 +161,8 @@ const chatService = (() => {
     disable() { if (input) input.disabled = true; if (sendBtn) sendBtn.disabled = true; },
 
     appendSystem(text) { appendMessage('system', text); },
+    /** The buddy's greeting for this session; sent once with the first message. */
+    setOpening(text) { opening = text || ''; },
     appendAssistant(text) { appendMessage('assistant', text, timestamp()); messageCount++; },
 
     /** Inline choice chips under the latest message. options: [{label, primary, onPick}] */

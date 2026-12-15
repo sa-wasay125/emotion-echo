@@ -29,6 +29,7 @@ class ChatRequest(BaseModel):
     buddy_name: str = "Sam"
     buddy_vibe: str = ""          # personality picked in onboarding, e.g. "calm & gentle"
     user_name: str = "friend"
+    opening_line: str = ""        # the buddy's on-screen greeting; sent with the first message
 
 
 class WrapUpRequest(BaseModel):
@@ -48,6 +49,12 @@ async def chat_message(request: ChatRequest):
     """
     # Gracefully handle missing sessions (e.g. first message before any emotion read)
     session = session_service.get_or_create(request.session_id)
+
+    # The greeting the user is replying to was shown client-side; put it in the
+    # history so the reply follows on from it instead of greeting them again.
+    opening = (request.opening_line or "").strip()[:300]
+    if opening and not session.conversation_history:
+        session.add_message("assistant", opening)
 
     # Pull emotional context
     current_emotion = session.smoothed_emotion or session.last_emotion or "neutral"
