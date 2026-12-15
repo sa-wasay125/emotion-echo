@@ -118,6 +118,7 @@ const emotionService = (() => {
   /* ── Callbacks (set by app.js) ──────────────────────────────── */
   let onResult  = () => {};
   let onError   = () => {};
+  let failStreak = 0;          // consecutive failed scans; app.js is told at 3, and again on recovery
 
   /* ── Camera ─────────────────────────────────────────────────── */
   async function requestCamera() {
@@ -286,6 +287,8 @@ const emotionService = (() => {
 
   async function detect() {
     if (!stream || !isRunning || inFlight) return;
+    // Tab in the background: skip. Saves your CPU and the server, and you're not looking anyway.
+    if (document.hidden) return;
     if (!faceEnabled) return;   // face is the required signal; pause when off
 
     inFlight = true;
@@ -307,18 +310,10 @@ const emotionService = (() => {
       }
 
       const t0 = performance.now();
-      const resp = await fetch(CONFIG.API_BASE + CONFIG.ENDPOINTS.emotionRealtime, {
-        method: 'POST',
-        body: form,
-      });
-
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({ detail: resp.statusText }));
-        throw new Error(err.detail || 'Detection failed');
-      }
-
-      const data = await resp.json();
+      const data = await apiFetch(CONFIG.ENDPOINTS.emotionRealtime, { method: 'POST', body: form }, 15000);
       if (!isRunning || myRun !== runId) return;   // session ended while this scan was in flight
+      if (failStreak >= 3 && typeof window.onSensingRecovered === 'function') window.onSensingRecovered();
+      failStreak = 0;
 
       // Nobody in view — not a reading; tell the UI but don't invent an emotion.
       if (data.no_face) {
@@ -350,7 +345,10 @@ const emotionService = (() => {
       }
 
     } catch (err) {
-      onError(err.message || 'Detection error');
+      if (!isRunning || myRun !== runId) return;
+      failStreak++;
+      console.warn('Mood scan failed:', err.message);
+      if (failStreak === 3) onError(friendlyError(err));
     } finally {
       inFlight = false;
     }
@@ -383,6 +381,7 @@ const emotionService = (() => {
     startTracking() {
       if (isRunning) return;
       isRunning = true;
+      failStreak = 0;
       detect();
       intervalHandle = setInterval(detect, intervalMs);
     },

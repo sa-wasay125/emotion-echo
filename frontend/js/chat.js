@@ -11,6 +11,7 @@ const chatService = (() => {
   const sendBtn     = document.getElementById('sendBtn');
   const typing      = document.getElementById('typingBubble');
   const ribbon      = document.getElementById('emotionRibbon');
+  const MAX_CHARS   = 2000;   // matches the backend limit
 
   let messageCount = 0;
   let opening = '';   // buddy greeting, sent with the first message only
@@ -83,20 +84,30 @@ const chatService = (() => {
   if (sendBtn) sendBtn.addEventListener('click', () => { if (input.value.trim()) send(); });
 
   /* ── Send ─────────────────────────────────────────────────────── */
-  async function send() {
-    const text = input.value.trim();
-    if (!text) return;
+  let sending = false;
+  async function send(retryText) {
+    const text = retryText || input.value.trim();
+    if (!text || sending) return;
+    if (text.length > MAX_CHARS) {
+      appendMessage('system', `That's a long one. Keep it under ${MAX_CHARS} characters.`);
+      return;
+    }
+    sending = true;
+    // Only the latest failed message keeps a retry button.
+    container.querySelectorAll('.retry-row').forEach(r => r.remove());
 
-    appendMessage('user', text, timestamp());
-    messageCount++;
-
-    input.value = '';
+    if (!retryText) {
+      appendMessage('user', text, timestamp());
+      messageCount++;
+      input.value = '';
+    }
     if (sendBtn) sendBtn.disabled = true;
 
     showTyping(true);
 
+    let data;
     try {
-      const resp = await fetch(CONFIG.API_BASE + CONFIG.ENDPOINTS.chatMessage, {
+      data = await apiFetch(CONFIG.ENDPOINTS.chatMessage, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -107,26 +118,22 @@ const chatService = (() => {
           user_name:    localStorage.getItem('ee_user_name') || 'friend',
           opening_line: opening,
         }),
-      });
+      }, 30000);
       opening = '';   // the backend has it in the session history now
-
+    } catch (err) {
       showTyping(false);
-
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({ detail: resp.statusText }));
-        const detail = err.detail || resp.statusText || 'Chat error';
-        if (resp.status === 429) {
-          const wait = resp.headers.get('Retry-After');
-          throw new Error(
-            wait
-              ? `Gemini quota/rate limit — try again in ~${wait}s.`
-              : 'Gemini quota/rate limit — wait a few minutes or enable billing.'
-          );
-        }
-        throw new Error(typeof detail === 'string' ? detail : 'Chat error');
+      sending = false;
+      appendMessage('system', "Your message didn't go through. " + friendlyError(err));
+      // Rate limits and a missing key won't fix themselves in a second; everything else can be retried.
+      if (!(err.kind === 'http' && (err.status === 503 || err.status === 400 || err.status === 422))) {
+        chatService.appendChoices([{ label: 'Try again', primary: true, onPick: () => { if (!input.disabled) send(text); } }])
+          .classList.add('retry-row');
       }
-
-      const data = await resp.json();
+      return;
+    }
+    sending = false;
+    showTyping(false);
+    try {
       const reply = data.reply ?? '…';
 
       appendMessage('assistant', reply, timestamp());
@@ -147,8 +154,7 @@ const chatService = (() => {
       onMessageReceived({ sent: text, reply, emotionContext: data.emotion_context });
 
     } catch (err) {
-      showTyping(false);
-      appendMessage('system', 'Message failed: ' + (err.message || 'network error'));
+      console.error('Rendering reply failed', err);
     }
   }
 

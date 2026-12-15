@@ -24,7 +24,8 @@ class FaceEmotionModel(nn.Module):
         self,
         num_classes: int = 7,
         pretrained_model: str = "google/vit-base-patch16-224",
-        freeze_backbone: bool = False
+        freeze_backbone: bool = False,
+        load_pretrained: bool = True,
     ):
         """
         Args:
@@ -37,12 +38,20 @@ class FaceEmotionModel(nn.Module):
         self.num_classes = num_classes
         self.pretrained_model = pretrained_model
         
-        # Load pretrained ViT
-        self.model = ViTForImageClassification.from_pretrained(
-            pretrained_model,
-            num_labels=num_classes,
-            ignore_mismatched_sizes=True
-        )
+        if load_pretrained:
+            # Training: start from ImageNet weights.
+            self.model = ViTForImageClassification.from_pretrained(
+                pretrained_model,
+                num_labels=num_classes,
+                ignore_mismatched_sizes=True
+            )
+        else:
+            # Inference: same architecture (ViT-Base/16, 224px), empty weights; the caller
+            # loads a full trained checkpoint. Skips downloading ~330 MB of weights that
+            # would be overwritten anyway, which speeds up cold starts.
+            self.model = ViTForImageClassification(
+                ViTConfig(image_size=224, patch_size=16, num_labels=num_classes)
+            )
         
         # Optionally freeze backbone
         if freeze_backbone:

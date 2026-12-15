@@ -55,7 +55,8 @@ class FusionEmotionPredictor:
 
         # Load models
         face_ckpt = torch.load(face_model_path, map_location=device)
-        self.face_model = FaceEmotionModel(num_classes=face_ckpt['num_classes'])
+        # Full checkpoint below, so skip downloading ImageNet weights (identical outputs, faster start).
+        self.face_model = FaceEmotionModel(num_classes=face_ckpt['num_classes'], load_pretrained=False)
         self.face_model.load_state_dict(face_ckpt['model_state_dict'])
         self.face_model.to(device).eval()
 

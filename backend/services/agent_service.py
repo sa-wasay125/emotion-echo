@@ -3,6 +3,7 @@ Agent Service — EmotionEcho
 Google Gemini via google-generativeai; tries several models when one hits 429 / quota.
 """
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 import os
 import re
 from typing import List, Optional
@@ -205,6 +206,27 @@ Remember: you're {buddy_name}. Stay in character.
 """
 
 
+GEMINI_TIMEOUT_S = 20
+_GEMINI_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="gemini")
+
+
+def _reply_text(response) -> str:
+    """All text parts of the first candidate. response.text raises when a reply has
+    several parts (Gemini 2.5 can split one), so read the parts directly."""
+    try:
+        parts = response.candidates[0].content.parts
+    except (AttributeError, IndexError, TypeError):
+        return ""
+    return "".join(getattr(p, "text", "") or "" for p in parts).strip()
+
+
+def _finish_reason(response) -> str:
+    try:
+        return str(response.candidates[0].finish_reason)
+    except (AttributeError, IndexError, TypeError):
+        return "no candidates"
+
+
 class AgentService:
     def __init__(self):
         self._key = _get_api_key()
@@ -271,6 +293,7 @@ class AgentService:
             gen_cfg = None
 
         last_error: Optional[BaseException] = None
+        empty_from = []
         for model_name in _model_chain():
             try:
                 uses_sys = False
@@ -309,18 +332,32 @@ class AgentService:
                         + user_message
                     )
 
-                response = chat_session.send_message(full_message)
-                text = (response.text or "").strip()
+                # The SDK has no timeout; a stalled call would hang the request forever.
+                # Stop waiting after GEMINI_TIMEOUT_S (under the frontend's 30 s), and drop a late
+                # reply, so the chat history never gets a turn the user was told had failed.
+                future = _GEMINI_POOL.submit(chat_session.send_message, full_message)
+                try:
+                    response = future.result(timeout=GEMINI_TIMEOUT_S)
+                except FuturesTimeout:
+                    raise TimeoutError(f"Gemini didn't answer within {GEMINI_TIMEOUT_S}s")
+                text = _reply_text(response)
                 if text:
                     logger.info("Gemini reply via model {}", model_name)
-                return text
+                    return text
+                # Blocked or empty (e.g. a safety stop): try the next model rather than show a blank bubble.
+                empty_from.append(model_name)
+                logger.warning("Gemini model {} returned no text ({})", model_name, _finish_reason(response))
+                continue
             except Exception as e:
                 last_error = e
                 if _is_quota_or_rate(e) or _is_model_not_found(e):
                     logger.warning("Gemini model {} skipped: {}", model_name, e)
                     continue
-                logger.exception("Gemini model {} failed", model_name)
+                logger.error("Gemini model {} failed: {}: {}", model_name, type(e).__name__, e)
                 raise
+
+        if empty_from and not (last_error and _is_quota_or_rate(last_error)):
+            raise RuntimeError(f"No usable reply from {', '.join(empty_from)}")
 
         retry = _parse_retry_after_seconds(last_error) if last_error else None
         hint = (

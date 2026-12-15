@@ -43,6 +43,14 @@ It serves on port 8000. Set `PORT` to change it (for example `PORT=8010`). Inter
 
 Run it as a module from the project root: the code imports `backend.*` and loads `backend/.env` from there, so `uvicorn main:app` inside `backend/` won't work.
 
+## Tests
+
+```bash
+python -m pytest tests -q
+```
+
+From the project root. The real models load, but Gemini is replaced with a fake, so the tests are free, offline and repeatable. They cover health, chat (validation, errors, the opening line, the feeling-better milestone), mood reads, wrap-up and the Gemini timeout.
+
 ## Settings
 
 All optional except the API key. Set them in `backend/.env`.
@@ -121,6 +129,21 @@ One-off detection with no session: multipart `face_image` and/or `audio_file`. R
 ```
 
 `journey` is `improved`, `steady` or `dipped`. `note_source` is `agent` or `fallback`. For an unknown session, `summary` and `closing_note` are `null`.
+
+## Errors
+
+Every error comes back as `{"detail": "..."}` with a sentence the frontend can show as is.
+
+| Status | When |
+|---|---|
+| 400 | Empty chat message, or an empty camera frame |
+| 413 | Camera frame over 5 MB (audio clips over 10 MB are ignored, and the face is read alone) |
+| 422 | Chat message over 2000 characters, or other invalid fields |
+| 429 | Gemini rate limit hit on every model; `Retry-After` header when Gemini gives one |
+| 502 | Gemini failed or returned no usable reply |
+| 503 | Mood models still loading, or no Gemini key configured |
+
+A frame with no readable face (including an unreadable image) is not an error: it returns `no_face: true` and isn't counted as a mood read. Logs record the error type and message, not the user's conversation.
 
 ## Layout
 

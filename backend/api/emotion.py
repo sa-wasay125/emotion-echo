@@ -10,12 +10,17 @@ import tempfile
 import os
 from fastapi import APIRouter, File, UploadFile, Form, HTTPException
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+from loguru import logger
 
 from backend.services.ml_service import ml_service
 from backend.services.session_service import session_service
 
 
 router = APIRouter(prefix="/emotion", tags=["emotion"])
+
+MAX_FRAME_BYTES = 5 * 1024 * 1024    # a webcam JPEG is ~30-150 KB
+MAX_AUDIO_BYTES = 10 * 1024 * 1024
 
 
 # ── Existing endpoint (keep unchanged) ───────────────────────────────────────
@@ -67,22 +72,31 @@ async def realtime_emotion(
     face_path = audio_path = None
     start = time.time()
 
+    if not ml_service.is_ready():
+        raise HTTPException(status_code=503, detail="Mood models are still loading.")
+    face_bytes = await face_image.read()
+    if not face_bytes:
+        raise HTTPException(status_code=400, detail="Empty camera frame.")
+    if len(face_bytes) > MAX_FRAME_BYTES:
+        raise HTTPException(status_code=413, detail="Camera frame is too large.")
+
     try:
         # Save face image to temp file
         with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as f:
-            f.write(await face_image.read())
+            f.write(face_bytes)
             face_path = f.name
 
         # Save audio if provided (non-empty body; filename optional for some clients)
         if audio_file:
             audio_bytes = await audio_file.read()
-            if audio_bytes:
+            if audio_bytes and len(audio_bytes) <= MAX_AUDIO_BYTES:   # oversized clip: face only
                 with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as f:
                     f.write(audio_bytes)
                     audio_path = f.name
 
         # Run ML inference (face required, audio optional)
-        result = ml_service.predict(face_path=face_path, audio_path=audio_path)
+        # Off the event loop, so a scan never stalls chat or other requests.
+        result = await run_in_threadpool(ml_service.predict, face_path=face_path, audio_path=audio_path)
 
         elapsed_ms = round((time.time() - start) * 1000, 1)
 
@@ -134,7 +148,8 @@ async def realtime_emotion(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Realtime emotion error: {str(e)}")
+        logger.error(f"Realtime emotion error: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Couldn't read the mood from that frame.")
     finally:
         for path in [face_path, audio_path]:
             if path and os.path.exists(path):

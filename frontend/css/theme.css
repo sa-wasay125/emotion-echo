@@ -17,7 +17,7 @@
   /* Type */
   --paper:      #efe6d6;
   --paper-2:    #bdb3a3;
-  --paper-3:    #857c6f;
+  --paper-3:    #938a7c;   /* ≥4.5:1 on ink, tile and tile-2 (WCAG AA) */
 
   /* One accent */
   --clay:       #d9875c;
@@ -64,6 +64,8 @@ body::after {
 * { scrollbar-width: thin; scrollbar-color: var(--raise) transparent; }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+/* Read by screen readers, not shown. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* Wordmark — custom echo mark, not a glyph */
 .wordmark { display: inline-flex; align-items: center; gap: 0.55rem; text-decoration: none; color: var(--paper); }

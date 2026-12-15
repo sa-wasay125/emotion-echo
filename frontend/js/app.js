@@ -51,10 +51,18 @@ const chatToggle = document.getElementById('chatToggle');
 const chatUnread = document.getElementById('chatUnread');
 let unreadCount  = 0;
 let chatOpen     = false;
+// Closed panel is invisible: keep it out of Tab order and screen readers too.
+chatPanel.inert = true;
+chatToggle.setAttribute('aria-expanded', 'false');
+chatToggle.setAttribute('aria-controls', 'chatPanel');
 
 chatToggle.addEventListener('click', () => {
   chatOpen = !chatOpen;
+  const focusWasInside = chatPanel.contains(document.activeElement);
   chatPanel.classList.toggle('open', chatOpen);
+  chatPanel.inert = !chatOpen;
+  chatToggle.setAttribute('aria-expanded', String(chatOpen));
+  if (!chatOpen && focusWasInside) chatToggle.focus();   // don't strand focus in a hidden panel
   if (chatOpen) {
     unreadCount = 0;
     chatUnread.classList.remove('visible');
@@ -159,7 +167,9 @@ sessionBtn.addEventListener('click', () => {
 });
 
 // ── Status helpers ──
+let liveLabel = 'Live';   // what the status should say again once a dropped connection is back
 function setStatus(label, active) {
+  if (active) liveLabel = label;
   const dot  = document.getElementById('statusDot');
   const text = document.getElementById('statusText');
   if (dot)  dot.classList.toggle('active', active);
@@ -239,6 +249,15 @@ async function startSession() {
   chatService.setOpening(hello);
   speakAsSam(hello);
 
+  // Say so up front if the server can't be reached, rather than on the first failed message.
+  apiFetch(CONFIG.ENDPOINTS.health, {}, 15000).then(h => {
+    if (!sessionActive) return;
+    if (!h.agent_available) chatService.appendSystem("Chat isn't set up on the server (no Gemini API key), so replies won't come through.");
+    else if (!h.ml_models_loaded) chatService.appendSystem('The mood models are still loading. Mood reads will start once they are ready.');
+  }).catch(err => {
+    if (sessionActive) chatService.appendSystem(friendlyError(err) + " Messages won't send and your mood can't be read until it's back.");
+  });
+
   // Open chat panel
   setTimeout(openChat, 600);
 }
@@ -249,6 +268,7 @@ async function endSession() {
   sessionEnding = true;
   sessionActive = false;
   setStatus('Ready', false);
+  checkHealth();   // corrects 'Ready' if the server went away during the session
 
   sessionBtn.textContent = 'Start session';
   sessionBtn.classList.add('start');
@@ -345,7 +365,10 @@ function closeWrapup() {
 function saveSessionHistory(entry) {
   try {
     const KEY = 'ee_session_history';
-    const list = JSON.parse(localStorage.getItem(KEY) || '[]');
+    let list;
+    try { list = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { list = null; }
+    // Corrupt or not a list: start fresh, or every future session would fail to save.
+    if (!Array.isArray(list)) list = [];
     list.push(entry);
     localStorage.setItem(KEY, JSON.stringify(list.slice(-30)));
   } catch { /* storage full / blocked — the card still shows */ }
@@ -414,9 +437,9 @@ async function showWrapup(sessionId) {
   wrapupEl.classList.add('open');
   wrapupEl.setAttribute('aria-hidden', 'false');
 
-  let data = null;
+  let data = null, wrapErr = null;
   try {
-    const resp = await fetch(CONFIG.API_BASE + CONFIG.ENDPOINTS.chatWrapup, {
+    data = await apiFetch(CONFIG.ENDPOINTS.chatWrapup, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -426,15 +449,19 @@ async function showWrapup(sessionId) {
         user_name:  _userName,
         duration_s: Math.round((Date.now() - sessionStartedAt) / 1000),
       }),
-    });
-    if (resp.ok) data = await resp.json();
-  } catch { /* backend down — fall through */ }
+    }, 25000);
+  } catch (err) { wrapErr = err; }
 
   const summary = data && data.summary;
   // Nothing happened this session (no scans, no messages) — skip the card.
   if (!summary || (!summary.scans && !summary.messages)) {
     closeWrapup();
-    farewell();
+    if (wrapErr && chatService.messageCount > 1) {
+      // Something did happen, but the server couldn't summarise it: say so instead of pretending.
+      chatService.appendSystem(`Session ended. Couldn't reach the server for the wrap-up, so this one wasn't saved to your history. (${friendlyError(wrapErr)})`);
+    } else {
+      farewell();
+    }
     return;
   }
 
@@ -536,13 +563,42 @@ function addToTrail(emotion) {
   ).join('');
 }
 
-// ── Health check ──
-(async () => {
-  try {
-    const r = await fetch(CONFIG.API_BASE + CONFIG.ENDPOINTS.health);
-    if (sessionActive || sessionStarting) return;
-    setStatus(r.ok ? 'Ready' : 'Backend unavailable', false);
-  } catch {
-    if (!sessionActive) setStatus('Backend offline', false);
+// ── Mood-reading trouble (emotion.js reports after 3 failed scans in a row) ──
+emotionService.onError(msg => {
+  if (!sessionActive) return;
+  chatService.appendSystem(`Mood reading stopped working: ${msg} I'll keep trying, and you can keep chatting.`);
+});
+window.onSensingRecovered = () => {
+  if (sessionActive) chatService.appendSystem('Mood reading is working again.');
+};
+
+// ── Connection lost / back ──
+window.addEventListener('offline', () => {
+  setStatus('Offline', false);
+  if (sessionActive) chatService.appendSystem("You're offline. Messages and mood reads will fail until you're back.");
+});
+window.addEventListener('online', () => {
+  if (sessionActive) setStatus(liveLabel, true); else checkHealth();
+  if (sessionActive) chatService.appendSystem("You're back online.");
+});
+
+// ── Health check: says what's actually wrong, and re-checks while models load ──
+async function checkHealth(attempt = 0) {
+  let h = null, err = null;
+  // Free hosting puts the server to sleep; waking it can take up to a minute, so allow a slow first answer.
+  try { h = await apiFetch(CONFIG.ENDPOINTS.health, {}, 15000); } catch (e) { err = e; }
+  if (sessionActive || sessionStarting) return;
+  if (err) {
+    setStatus(err.kind === 'http' ? 'Server error' : err.kind === 'timeout' ? 'Connecting…' : 'Server offline', false);
+  } else if (!h.ml_models_loaded) {
+    setStatus('Warming up', false);
+  } else if (!h.agent_available) {
+    setStatus('Chat unavailable', false);
+  } else {
+    setStatus('Ready', false);
+    return;
   }
-})();
+  // Keep checking for ~2 minutes (models take a while to load on a cold start).
+  if (attempt < 24) setTimeout(() => checkHealth(attempt + 1), 5000);
+}
+checkHealth();

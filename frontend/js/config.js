@@ -44,3 +44,47 @@ const CONFIG = {
 };
 
 Object.freeze(CONFIG);
+
+/**
+ * fetch() for the API with a timeout and errors that say what happened.
+ * Throws an Error with .kind = 'timeout' | 'offline' | 'http' (and .status for http).
+ */
+async function apiFetch(path, options = {}, timeoutMs = 20000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  let resp;
+  try {
+    resp = await fetch(CONFIG.API_BASE + path, { ...options, signal: ctl.signal });
+  } catch (e) {
+    const err = new Error(e.name === 'AbortError' ? 'timeout' : 'offline');
+    err.kind = err.message;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => ({}));
+    const err = new Error(typeof body.detail === 'string' ? body.detail : (resp.statusText || 'Request failed'));
+    err.kind = 'http';
+    err.status = resp.status;
+    err.retryAfter = resp.headers.get('Retry-After');
+    throw err;
+  }
+  return resp.json();
+}
+
+/** A short, human sentence for an apiFetch error. */
+function friendlyError(err) {
+  if (!navigator.onLine) return "You're offline. Check your connection.";
+  switch (err && err.kind) {
+    case 'timeout': return 'The server took too long to answer (it may be waking up; try again in a moment).';
+    case 'offline': return "Can't reach the EmotionEcho server. Is it running?";
+    case 'http':
+      if (err.status === 429) return err.retryAfter
+        ? `Gemini's rate limit was hit. Try again in about ${err.retryAfter}s.`
+        : "Gemini's rate limit was hit. Give it a minute.";
+      if (err.status === 422) return "That message couldn't be sent (it may be too long).";
+      return err.message;
+    default: return (err && err.message) || 'Something went wrong.';
+  }
+}

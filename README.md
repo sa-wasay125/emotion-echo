@@ -228,7 +228,11 @@ EmotionEcho is being built as a 16-day project.
 - [x] **Day 11:** profile page with session history, stats and settings
 - [x] **Day 12:** onboarding polish: camera/mic check, buddy greetings, keyboard and back-button support
 - [x] **Day 13:** works on phones and tablets (picture-in-picture camera, full-screen chat, safe areas)
-- [ ] **Days 14–16:** error handling, performance, final polish and deployment
+- [x] **Day 14:** error handling: clear messages for every failure, retry for failed messages, recovers from dropped connections and a sleeping server
+- [x] **Day 15:** performance: mood reads no longer wait behind chat replies, faster cold starts, warmed-up models, no scans in background tabs
+- [x] **Day 16:** quality audit: 22 backend tests, accessibility (WCAG AA contrast, keyboard, screen readers), Gemini timeout, edge cases
+- [ ] **Day 17:** deploy for free (frontend on Vercel, backend on a Hugging Face Space)
+- [ ] **Day 18:** test the live app on real devices, fix what turns up, launch
 
 <br/>
 

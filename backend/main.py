@@ -52,7 +52,8 @@ async def startup_event():
     logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
     logger.info(f"Debug mode: {settings.DEBUG}")
     
-    # Check ML models
+    # Load + warm up ML models (only in the serving process)
+    ml_service.load()
     if ml_service.is_ready():
         logger.info("✓ ML models loaded")
     else:
@@ -100,7 +101,7 @@ async def health_check():
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc):
     """Global exception handler."""
-    logger.error(f"Unhandled exception: {exc}")
+    logger.error(f"Unhandled exception on {request.url.path}: {type(exc).__name__}: {exc}")
     return JSONResponse(
         status_code=500,
         content={

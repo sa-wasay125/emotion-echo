@@ -8,8 +8,9 @@ Endpoints:
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 
 from backend.services.agent_service import (
@@ -23,13 +24,16 @@ from backend.services.session_service import session_service
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 
+MAX_MESSAGE_CHARS = 2000
+
+
 class ChatRequest(BaseModel):
-    session_id: str
-    user_message: str
-    buddy_name: str = "Sam"
-    buddy_vibe: str = ""          # personality picked in onboarding, e.g. "calm & gentle"
-    user_name: str = "friend"
-    opening_line: str = ""        # the buddy's on-screen greeting; sent with the first message
+    session_id: str = Field(..., min_length=1, max_length=100)
+    user_message: str = Field(..., max_length=MAX_MESSAGE_CHARS)
+    buddy_name: str = Field("Sam", max_length=40)
+    buddy_vibe: str = Field("", max_length=80)   # personality picked in onboarding, e.g. "calm & gentle"
+    user_name: str = Field("friend", max_length=40)
+    opening_line: str = Field("", max_length=500)        # the buddy's on-screen greeting; sent with the first message
 
 
 class WrapUpRequest(BaseModel):
@@ -42,6 +46,11 @@ class WrapUpRequest(BaseModel):
 
 @router.post("/message")
 async def chat_message(request: ChatRequest):
+    request.user_message = request.user_message.strip()
+    if not request.user_message:
+        raise HTTPException(status_code=400, detail="Message is empty.")
+    if not agent_service.is_ready():
+        raise HTTPException(status_code=503, detail="Chat isn't set up on the server (no Gemini API key).")
     """
     On-demand chat endpoint.
     Only called when the user actively sends a message.
@@ -72,7 +81,9 @@ async def chat_message(request: ChatRequest):
     feeling_better = session.check_feeling_better(words_say_better=says_better)
 
     try:
-        reply = agent_service.chat(
+        # Gemini calls block for seconds; run them on a worker thread so mood scans keep flowing.
+        reply = await run_in_threadpool(
+            agent_service.chat,
             user_message=request.user_message,
             current_emotion=current_emotion,
             previous_emotion=previous_emotion,
@@ -95,7 +106,8 @@ async def chat_message(request: ChatRequest):
         )
     except Exception as e:
         _undo_milestone(session, feeling_better, was_low)
-        raise HTTPException(status_code=500, detail=f"Agent error: {str(e)}")
+        logger.error(f"Agent error: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=502, detail="Couldn't get a reply just now. Try again in a moment.")
 
     # Persist both sides of the conversation
     session.add_message("user", request.user_message)
@@ -141,7 +153,8 @@ async def chat_wrapup(request: WrapUpRequest):
     note, source = None, "fallback"
     if agent_service.is_ready() and (summary["messages"] > 0 or summary["scans"] > 0):
         try:
-            note = agent_service.wrap_up(
+            note = await run_in_threadpool(
+                agent_service.wrap_up,
                 summary,
                 list(session.conversation_history),
                 buddy_name=buddy,
