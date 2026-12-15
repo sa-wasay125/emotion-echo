@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     AGENT_MODEL: str = "gemini-2.5-flash"
     AGENT_MAX_TOKENS: int = 1024
     AGENT_TEMPERATURE: float = 0.82
+    AGENT_THINKING_BUDGET: int = 128   # Gemini 2.5 thinking tokens per reply; 0 = off (fastest)
 
     # Session Settings
     SESSION_TIMEOUT: int = 3600

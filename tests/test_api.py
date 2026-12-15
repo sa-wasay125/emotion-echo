@@ -169,21 +169,16 @@ def test_feeling_better_from_words_fires_once(client, sid, gemini):
 
 # ── Gemini reply parsing ──────────────────────────────────────────────────────
 
-class _Part:
-    def __init__(self, text): self.text = text
-
-class _Resp:
-    def __init__(self, parts):
-        self.candidates = [type("C", (), {"content": type("X", (), {"parts": parts})(), "finish_reason": 1})()]
-
-
-def test_reply_text_joins_all_parts():
-    assert agent_mod._reply_text(_Resp([_Part("Hey "), _Part("there.")])) == "Hey there."
+def test_reply_text_joins_all_parts_and_skips_thoughts():
+    data = {"candidates": [{"content": {"parts": [
+        {"text": "planning...", "thought": True}, {"text": "Hey "}, {"text": "there."}]}}]}
+    assert agent_mod._rest_text(data) == "Hey there."
 
 
 def test_reply_text_handles_empty():
-    assert agent_mod._reply_text(_Resp([])) == ""
-    assert agent_mod._reply_text(type("R", (), {"candidates": []})()) == ""
+    assert agent_mod._rest_text({}) == ""
+    assert agent_mod._rest_text({"candidates": []}) == ""
+    assert agent_mod._rest_text({"candidates": [{"finishReason": "SAFETY"}]}) == ""
 
 
 # ── Mood reads ────────────────────────────────────────────────────────────────
@@ -251,23 +246,92 @@ def test_wrapup_falls_back_when_gemini_fails(client, sid, gemini, monkeypatch):
     assert body["note_source"] == "fallback" and "Alex" in body["closing_note"]
 
 
+def _ok(text):
+    return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+
+
 def test_gemini_timeout_gives_up(monkeypatch):
-    """A stalled Gemini call must fail fast (under the frontend's 30 s), not hang."""
+    """Every model stalls: fail by the deadline (under the frontend's 30 s), not hang."""
     import time
-    if not agent_service._key:
-        pytest.skip("no Gemini key configured")
-
-    class StalledChat:
-        def send_message(self, *_a, **_k):
-            time.sleep(3)
-
-    class StalledModel:
-        def __init__(self, *_a, **_k): pass
-        def start_chat(self, **_k): return StalledChat()
-
-    monkeypatch.setattr(agent_mod.genai, "GenerativeModel", StalledModel)
-    monkeypatch.setattr(agent_mod, "GEMINI_TIMEOUT_S", 0.5)
+    def stalled(model, body, key):
+        time.sleep(2)
+        return _ok("too late")
+    monkeypatch.setattr(agent_mod, "_gemini_post", stalled)
+    monkeypatch.setattr(agent_mod, "GEMINI_TIMEOUT_S", 0.6)
+    monkeypatch.setattr(agent_mod, "HEDGE_AFTER_S", 0.2)
     t = time.time()
     with pytest.raises(TimeoutError):
-        agent_service._generate("system", [], "hello")
-    assert time.time() - t < 2
+        agent_mod._run_chain({}, "k")
+    assert time.time() - t < 1.2
+
+
+def test_slow_model_is_raced_by_the_next(monkeypatch):
+    """The main model stalls: the backup is asked after HEDGE_AFTER_S and its answer wins."""
+    import time
+    chain = agent_mod._model_chain()
+    def post(model, body, key):
+        if model == chain[0]:
+            time.sleep(2)
+            return _ok("slow")
+        return _ok("fast backup")
+    monkeypatch.setattr(agent_mod, "_gemini_post", post)
+    monkeypatch.setattr(agent_mod, "HEDGE_AFTER_S", 0.2)
+    t = time.time()
+    assert agent_mod._run_chain({}, "k") == "fast backup"
+    assert time.time() - t < 1
+
+
+def test_overloaded_model_falls_over_and_busy_is_not_quota(monkeypatch):
+    chain = agent_mod._model_chain()
+    def post(model, body, key):
+        if model == chain[0]:
+            raise agent_mod._SkipModel("503 high demand")
+        return _ok("from backup")
+    monkeypatch.setattr(agent_mod, "_gemini_post", post)
+    assert agent_mod._run_chain({}, "k") == "from backup"
+
+    def all_busy(model, body, key):
+        raise agent_mod._SkipModel("503 high demand")
+    monkeypatch.setattr(agent_mod, "_gemini_post", all_busy)
+    with pytest.raises(RuntimeError) as e:
+        agent_mod._run_chain({}, "k")
+    assert not isinstance(e.value, agent_mod.AgentQuotaError)
+
+
+# ── Call mode: /chat/voice ──
+
+def voice(client, sid, audio=b"RIFF....WAVEfake"):
+    return client.post("/chat/voice", data={"session_id": sid, "buddy_name": "Mia"},
+                       files={"audio": ("turn.wav", audio, "audio/wav")})
+
+
+def test_voice_turn_transcribes_then_replies(client, sid, gemini, monkeypatch):
+    monkeypatch.setattr(agent_service, "transcribe", lambda *a, **k: "I had a long day at work")
+    r = voice(client, sid)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["transcript"] == "I had a long day at work"
+    assert body["reply"]
+    assert gemini[-1]["user_message"] == "I had a long day at work"
+
+
+def test_voice_with_no_speech_gives_no_reply(client, sid, gemini, monkeypatch):
+    monkeypatch.setattr(agent_service, "transcribe", lambda *a, **k: "  ")
+    r = voice(client, sid)
+    assert r.status_code == 200
+    assert r.json() == {"transcript": "", "reply": None}
+    assert not gemini   # nothing was sent to the buddy
+
+
+def test_voice_empty_and_oversized_rejected(client, sid, gemini):
+    assert voice(client, sid, b"").status_code == 400
+    assert voice(client, sid, b"0" * (2 * 1024 * 1024 + 1)).status_code == 413
+
+
+def test_voice_transcription_failure_is_502(client, sid, gemini, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("500 upstream")
+    monkeypatch.setattr(agent_service, "transcribe", boom)
+    r = voice(client, sid)
+    assert r.status_code == 502
+    assert "500 upstream" not in r.text

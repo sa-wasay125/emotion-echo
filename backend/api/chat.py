@@ -6,7 +6,10 @@ Endpoints:
   POST /chat/wrapup   — end-of-session summary + Sam's closing note (Day 10)
 """
 
-from fastapi import APIRouter, HTTPException
+import json
+import time
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from loguru import logger
@@ -25,6 +28,7 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 
 
 MAX_MESSAGE_CHARS = 2000
+MAX_VOICE_BYTES = 2 * 1024 * 1024   # ~60 s of 16 kHz mono WAV
 
 
 class ChatRequest(BaseModel):
@@ -133,6 +137,46 @@ def _undo_milestone(session, fired: bool, was_low: bool):
     if not was_low and session.low_source == "words":
         session.had_low = False
         session.low_source = None
+
+
+@router.post("/voice")
+async def chat_voice(
+    session_id: str = Form(..., min_length=1, max_length=100),
+    audio: UploadFile = File(...),
+    buddy_name: str = Form("Sam", max_length=40),
+    buddy_vibe: str = Form("", max_length=80),
+    user_name: str = Form("friend", max_length=40),
+    opening_line: str = Form("", max_length=500),
+):
+    """Call mode: one spoken turn. Gemini transcribes it, then it goes through /message."""
+    if not agent_service.is_ready():
+        raise HTTPException(status_code=503, detail="Chat isn't set up on the server (no Gemini API key).")
+    data = await audio.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty recording.")
+    if len(data) > MAX_VOICE_BYTES:
+        raise HTTPException(status_code=413, detail="That recording is too long. Keep a turn under about a minute.")
+    t0 = time.perf_counter()
+    try:
+        text = await run_in_threadpool(agent_service.transcribe, data, "audio/wav")
+    except AgentQuotaError as e:
+        raise HTTPException(status_code=429, detail=e.user_message,
+                            headers={"Retry-After": str(e.retry_after)} if e.retry_after else None)
+    except Exception as e:
+        logger.error(f"Transcription error: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=502, detail="Couldn't make out the recording just now. Try again.")
+    t_heard = time.perf_counter() - t0
+    text = text[:MAX_MESSAGE_CHARS].strip()
+    if not text:
+        return JSONResponse(content={"transcript": "", "reply": None})
+    resp = await chat_message(ChatRequest(
+        session_id=session_id, user_message=text, buddy_name=buddy_name,
+        buddy_vibe=buddy_vibe, user_name=user_name, opening_line=opening_line,
+    ))
+    body = json.loads(resp.body)
+    body["transcript"] = text
+    logger.info("Voice turn: transcribe {:.1f}s, reply {:.1f}s", t_heard, time.perf_counter() - t0 - t_heard)
+    return JSONResponse(content=body)
 
 
 @router.post("/wrapup")

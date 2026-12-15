@@ -40,8 +40,10 @@ class FusionEmotionPredictor:
     # face argmax regardless of audio, with saturated (~0.99) confidence even for
     # weak inputs, so live inference blends the calibrated per-modality probabilities
     # instead: face dominates (stronger, validated model); voice decides close calls.
-    FACE_WEIGHT = 0.75
-    AUDIO_WEIGHT = 0.25
+    # Voice only nudges the face read: tested live, the voice model calls ordinary speech
+    # (and other people talking in the room) 'disgust' at up to 97%, which used to win.
+    FACE_WEIGHT = 0.85
+    AUDIO_WEIGHT = 0.15
 
     def __init__(self, face_model_path, audio_model_path, fusion_model_path, device='cpu',
                  fusion_strategy='weighted', require_face=True):
@@ -164,6 +166,10 @@ class FusionEmotionPredictor:
                 probs = face_probs
                 conf, pred_idx = torch.max(probs, dim=1)
                 mode = 'face_only'
+
+            elif audio_probs is not None and face_detected is False:
+                # Camera on but nobody in view: the voice heard may not even be the user's.
+                return {'success': False, 'error': 'No face in view', 'no_face': True}
 
             elif audio_probs is not None:
                 probs = audio_probs

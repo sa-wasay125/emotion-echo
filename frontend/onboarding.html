@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..700,0..100;1,9..144,300..700,0..100&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/theme.css?v=21" />
+  <link rel="stylesheet" href="css/theme.css?v=32" />
   <style>
     body {
       min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
@@ -60,6 +60,12 @@
     }
     .ob-input::placeholder { color: rgba(239,230,214,0.2); }
     .ob-input:focus { border-color: var(--clay); }
+    .dev-select {
+      display: block; margin-top: 8px; width: 100%; max-width: 240px; height: 34px; padding: 0 10px;
+      background: var(--tile); color: var(--paper); border: 1px solid var(--line-2); border-radius: 10px;
+      font: inherit; font-size: 0.8rem;
+    }
+    .dev-select[hidden] { display: none; }
     .hint { margin-top: 10px; color: var(--paper-3); font-size: 0.85rem; min-height: 1.3em; }
     .hint.warn { color: #e79a8a; }
 
@@ -219,9 +225,11 @@
           <video id="previewVideo" autoplay muted playsinline aria-label="Camera preview"></video>
         </div>
         <ul class="checks" aria-live="polite">
-          <li><span class="state-dot" id="camDot"></span><div><b>Camera</b><span id="camText">Not checked yet</span></div></li>
+          <li><span class="state-dot" id="camDot"></span><div><b>Camera</b><span id="camText">Not checked yet</span>
+            <select class="dev-select" id="camSelect" aria-label="Camera" hidden></select></div></li>
           <li><span class="state-dot" id="micDot"></span><div><b>Microphone</b><span id="micText">Not checked yet</span>
-            <div class="meter" id="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></li>
+            <div class="meter" id="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <select class="dev-select" id="micSelect" aria-label="Microphone" hidden></select></div></li>
         </ul>
       </div>
       <p class="check-note">Frames and short voice clips are read during a session and deleted right after, never stored. No camera? You can still chat; mood reads just stay off.</p>
@@ -251,9 +259,9 @@
     </section>
   </main>
 
-  <script src="js/config.js?v=21"></script>
-  <script src="js/buddies.js?v=21"></script>
-  <script src="js/avatar.js?v=21"></script>
-  <script src="js/onboarding.js?v=21"></script>
+  <script src="js/config.js?v=32"></script>
+  <script src="js/buddies.js?v=32"></script>
+  <script src="js/avatar.js?v=32"></script>
+  <script src="js/onboarding.js?v=32"></script>
 </body>
 </html>

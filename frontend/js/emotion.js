@@ -122,11 +122,8 @@ const emotionService = (() => {
 
   /* ── Camera ─────────────────────────────────────────────────── */
   async function requestCamera() {
-    const constraints = {
-      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
-      audio: useAudio,
-    };
-    stream = await navigator.mediaDevices.getUserMedia(constraints);
+    // The camera/mic picked in setup or the profile, else a physical one (not OBS/Iriun/etc.).
+    stream = await Devices.open({ video: true, audio: useAudio });
     video.srcObject = stream;
     await video.play();
     return stream;

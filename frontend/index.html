@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..700,0..100;1,9..144,300..700,0..100&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="css/theme.css?v=21"/>
+  <link rel="stylesheet" href="css/theme.css?v=32"/>
   <style>
     body { height: 100vh; height: 100dvh; overflow: hidden; display: grid; grid-template-rows: 64px 1fr 88px; }
 
@@ -111,6 +111,33 @@
     }
     #avatarContainer { width: min(62%, 300px); aspect-ratio: 1; }
     .buddy-line { color: var(--paper-3); font-size: 0.82rem; }
+    .call-caption {
+      position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 3;
+      max-width: min(560px, calc(100% - 32px)); margin: 0; padding: 10px 16px; border-radius: 14px;
+      background: rgba(18,16,13,0.78); backdrop-filter: blur(8px); color: var(--paper);
+      font-size: 0.95rem; line-height: 1.4; text-align: center;
+    }
+    .call-caption[data-state="listening"], .call-caption[data-state="thinking"] { color: var(--paper-2); font-size: 0.85rem; }
+    .call-caption[data-state="listening"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--clay); animation: eeBreathe 1.6s ease-in-out infinite; vertical-align: middle; }
+    .call-caption[hidden] { display: none; }
+    .tile--buddy .call-caption { bottom: 112px; }
+    .talk-btn {
+      position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 3;
+      display: inline-flex; align-items: center; gap: 10px; padding: 12px 22px; border-radius: 999px;
+      border: 1px solid var(--line); background: rgba(18,16,13,0.82); backdrop-filter: blur(8px);
+      color: var(--paper); font: inherit; font-size: 0.95rem; cursor: pointer;
+      transition: background 0.2s, border-color 0.2s, opacity 0.2s;
+    }
+    .talk-btn:hover { border-color: var(--clay); }
+    .talk-btn:focus-visible { outline: 2px solid var(--clay); outline-offset: 3px; }
+    .talk-btn[hidden] { display: none; }
+    .talk-btn kbd { font: inherit; font-size: 0.72rem; color: var(--paper-2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+    .talk-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--paper-2); }
+    .talk-btn[data-state="recording"] { background: var(--clay); border-color: var(--clay); color: #fff; }
+    .talk-btn[data-state="recording"] .talk-dot { background: #fff; animation: eeBreathe 1.2s ease-in-out infinite; }
+    .talk-btn[data-state="recording"] kbd { color: #fff; border-color: rgba(255,255,255,0.5); }
+    .talk-btn[data-state="busy"] { opacity: 0.55; cursor: default; }
+    @keyframes eeBreathe { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
     .speaking { display: inline-flex; align-items: flex-end; gap: 3px; height: 14px; opacity: 0; transition: opacity 0.3s; }
     .speaking.visible { opacity: 1; }
     .speaking i { width: 3px; border-radius: 2px; background: var(--clay); transform-origin: bottom; animation: eq 0.9s ease-in-out infinite; }
@@ -461,7 +488,11 @@
       <span class="who" id="samLabel">Sam</span>
       <span class="buddy-line" id="samEmotionLabel" style="display:none"></span>
       <span class="speaking" id="samSpeaking" aria-hidden="true"><i></i><i></i><i></i></span>
+      <p class="call-caption" id="callCaption" aria-live="polite" hidden></p>
     </div>
+    <button class="talk-btn" id="talkBtn" type="button" data-state="idle" hidden>
+      <span class="talk-dot" aria-hidden="true"></span><span class="talk-label">Tap to talk</span><kbd>Space</kbd>
+    </button>
   </section>
 
   <!-- Chat drawer -->
@@ -504,6 +535,9 @@
   <button class="dock-btn on" id="voiceBtn" type="button" data-tip="Sam speaks aloud" aria-label="Sam speaks aloud">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.3a8 8 0 0 1 0 11.4"/></svg>
     <span class="slash"></span>
+  </button>
+  <button class="dock-btn" id="modeBtn" type="button" data-tip="Chat mode: type" aria-label="Chat mode: type" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h3.2l1.6 4-2 1.3a11 11 0 0 0 5 5l1.3-2 4 1.6V17a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
   </button>
   <button class="dock-btn" id="chatToggle" type="button" data-tip="Conversation" aria-label="Conversation">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.5c0 3.9-3.6 7-8 7-1.2 0-2.3-.2-3.3-.6L4 20l1.2-3.6A6.6 6.6 0 0 1 4 12.5c0-3.9 3.6-7 8-7s8 3.1 8 7z"/></svg>
@@ -557,13 +591,14 @@
   </div>
 </div>
 
-<script src="js/config.js?v=21"></script>
-<script src="js/buddies.js?v=21"></script>
-<script src="js/session.js?v=21"></script>
-<script src="js/avatar.js?v=21"></script>
-<script src="js/voice.js?v=21"></script>
-<script src="js/emotion.js?v=21"></script>
-<script src="js/chat.js?v=21"></script>
-<script src="js/app.js?v=21"></script>
+<script src="js/config.js?v=32"></script>
+<script src="js/buddies.js?v=32"></script>
+<script src="js/session.js?v=32"></script>
+<script src="js/avatar.js?v=32"></script>
+<script src="js/voice.js?v=32"></script>
+<script src="js/emotion.js?v=32"></script>
+<script src="js/listen.js?v=32"></script>
+<script src="js/chat.js?v=32"></script>
+<script src="js/app.js?v=32"></script>
 </body>
 </html>

@@ -85,8 +85,8 @@ const chatService = (() => {
 
   /* ── Send ─────────────────────────────────────────────────────── */
   let sending = false;
-  async function send(retryText) {
-    const text = retryText || input.value.trim();
+  async function send(retryText, spokenText) {
+    const text = spokenText || retryText || input.value.trim();
     if (!text || sending) return;
     if (text.length > MAX_CHARS) {
       appendMessage('system', `That's a long one. Keep it under ${MAX_CHARS} characters.`);
@@ -99,7 +99,7 @@ const chatService = (() => {
     if (!retryText) {
       appendMessage('user', text, timestamp());
       messageCount++;
-      input.value = '';
+      if (!spokenText) input.value = '';
     }
     if (sendBtn) sendBtn.disabled = true;
 
@@ -129,10 +129,16 @@ const chatService = (() => {
         chatService.appendChoices([{ label: 'Try again', primary: true, onPick: () => { if (!input.disabled) send(text); } }])
           .classList.add('retry-row');
       }
+      if (typeof window.onChatFailed === 'function') window.onChatFailed();
       return;
     }
     sending = false;
     showTyping(false);
+    renderReply(data, text);
+  }
+
+  /** Show the buddy's reply and fire the app hooks (shared by typed and spoken turns). */
+  function renderReply(data, text) {
     try {
       const reply = data.reply ?? '…';
 
@@ -158,6 +164,42 @@ const chatService = (() => {
     }
   }
 
+  /** Call mode: one spoken turn (WAV). The server transcribes it and replies. */
+  async function sendVoice(wav) {
+    if (sending) return;
+    sending = true;
+    container.querySelectorAll('.retry-row').forEach(r => r.remove());
+    showTyping(true);
+    const form = new FormData();
+    form.append('session_id', session.id);
+    form.append('audio', wav, 'turn.wav');
+    form.append('buddy_name', localStorage.getItem('ee_avatar_name') || 'Sam');
+    form.append('buddy_vibe', localStorage.getItem('ee_avatar_vibe') || '');
+    form.append('user_name', localStorage.getItem('ee_user_name') || 'friend');
+    form.append('opening_line', opening);
+    let data;
+    try {
+      data = await apiFetch(CONFIG.ENDPOINTS.chatVoice, { method: 'POST', body: form }, 30000);
+    } catch (err) {
+      showTyping(false);
+      sending = false;
+      appendMessage('system', "Didn't get that through. " + friendlyError(err));
+      if (typeof window.onChatFailed === 'function') window.onChatFailed();
+      return;
+    }
+    sending = false;
+    showTyping(false);
+    if (!data.transcript) {   // nothing intelligible: just listen again
+      if (typeof window.onVoiceEmpty === 'function') window.onVoiceEmpty();
+      return;
+    }
+    opening = '';
+    appendMessage('user', data.transcript, timestamp());
+    messageCount++;
+    if (typeof window.onVoiceHeard === 'function') window.onVoiceHeard(data.transcript);
+    renderReply(data, data.transcript);
+  }
+
   /* ── Public API ──────────────────────────────────────────────── */
   return {
     get messageCount() { return messageCount; },
@@ -169,6 +211,9 @@ const chatService = (() => {
     appendSystem(text) { appendMessage('system', text); },
     /** The buddy's greeting for this session; sent once with the first message. */
     setOpening(text) { opening = text || ''; },
+    /** Call mode: send what the user said out loud. */
+    sendSpoken(text) { send(null, text); },
+    sendVoice,
     appendAssistant(text) { appendMessage('assistant', text, timestamp()); messageCount++; },
 
     /** Inline choice chips under the latest message. options: [{label, primary, onPick}] */

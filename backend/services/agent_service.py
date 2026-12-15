@@ -3,7 +3,11 @@ Agent Service — EmotionEcho
 Google Gemini via google-generativeai; tries several models when one hits 429 / quota.
 """
 
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+import base64
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+import httpx
 import os
 import re
 from typing import List, Optional
@@ -46,7 +50,7 @@ def _is_quota_or_rate(exc: BaseException) -> bool:
 
 def _is_model_not_found(exc: BaseException) -> bool:
     s = str(exc).lower()
-    return "404" in s and ("not found" in s or "is not found" in s)
+    return ("404" in s or "notfound" in s) and ("not found" in s or "no longer available" in s)
 
 
 def _parse_retry_after_seconds(exc: BaseException) -> Optional[int]:
@@ -67,9 +71,10 @@ def _model_chain() -> List[str]:
     candidates = [
         primary,
         "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
-        "gemini-1.5-flash-8b",
+        # Backups when the main model is overloaded (503) or out of quota. Measured Dec 2026:
+        # 3.1-flash-lite replies in ~2-3 s; retired models (2.0, 1.5, 2.5-lite) are gone.
+        "gemini-3.1-flash-lite",
+        "gemini-flash-lite-latest",
     ]
     out: List[str] = []
     seen = set()
@@ -207,24 +212,127 @@ Remember: you're {buddy_name}. Stay in character.
 
 
 GEMINI_TIMEOUT_S = 20
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
+
+
+class _SkipModel(RuntimeError):
+    """This model can't serve the request (quota, retired): try the next one."""
+
+
+PER_MODEL_TIMEOUT_S = 9   # a stalled model hands over to the next one instead of eating the whole wait
+
+
+def _gemini_post(model_name: str, body: dict, key: str) -> dict:
+    """One generateContent call over REST (the installed SDK can't set a thinking budget,
+    and has no timeout). Raises _SkipModel when this model can't serve it right now
+    (quota, retired, overloaded, stalled) so the caller tries the next one."""
+    try:
+        r = httpx.post(GEMINI_URL.format(model_name), json=body,
+                       headers={"x-goog-api-key": key}, timeout=PER_MODEL_TIMEOUT_S)
+        if r.status_code == 400 and "thinkingConfig" in body.get("generationConfig", {}):
+            # Some models reject a thinking budget (often with a generic "invalid argument"):
+            # same request without it.
+            cfg = {k: v for k, v in body.get("generationConfig", {}).items() if k != "thinkingConfig"}
+            r = httpx.post(GEMINI_URL.format(model_name), json={**body, "generationConfig": cfg},
+                           headers={"x-goog-api-key": key}, timeout=PER_MODEL_TIMEOUT_S)
+    except httpx.TimeoutException:
+        raise _SkipModel(f"{model_name} didn't answer within {PER_MODEL_TIMEOUT_S}s")
+    except httpx.TransportError as e:
+        raise _SkipModel(f"network: {type(e).__name__}")
+    if r.status_code == 200:
+        return r.json()
+    msg = f"{r.status_code} {r.text[:300]}"
+    m = re.search(r'"retryDelay":\s*"(\d+)', r.text)
+    if m:
+        msg += f" retry in {m.group(1)}s"
+    if r.status_code in (404, 429, 500, 503, 504):
+        raise _SkipModel(msg)
+    raise RuntimeError(msg)
+
+
+def _rest_text(data: dict) -> str:
+    """All non-thought text parts of the first candidate (a reply can come in several parts)."""
+    try:
+        parts = data["candidates"][0]["content"].get("parts") or []
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return ""
+    return "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+
+
+def _rest_finish(data: dict) -> str:
+    try:
+        return str(data["candidates"][0].get("finishReason"))
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return "no candidates"
+
+
+HEDGE_AFTER_S = 2.5   # no answer by then: also ask the next model, take whichever answers first
 _GEMINI_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="gemini")
 
 
-def _reply_text(response) -> str:
-    """All text parts of the first candidate. response.text raises when a reply has
-    several parts (Gemini 2.5 can split one), so read the parts directly."""
-    try:
-        parts = response.candidates[0].content.parts
-    except (AttributeError, IndexError, TypeError):
-        return ""
-    return "".join(getattr(p, "text", "") or "" for p in parts).strip()
+def _run_chain(body: dict, key: str, what: str = "reply") -> str:
+    """Send one request down the model chain, with hedging and an overall deadline.
 
+    Gemini models are sometimes overloaded (503) or stall for many seconds. Rather than
+    wait each one out in turn, a model that hasn't answered within HEDGE_AFTER_S is
+    raced against the next one. Returns the first non-empty text.
+    Raises TimeoutError (deadline), AgentQuotaError (every model out of quota) or
+    RuntimeError (busy / blocked)."""
+    chain = _model_chain()
+    deadline = time.monotonic() + GEMINI_TIMEOUT_S
+    pending = {}
+    nxt = 0
+    last_error: Optional[BaseException] = None
+    empty_from = []
 
-def _finish_reason(response) -> str:
-    try:
-        return str(response.candidates[0].finish_reason)
-    except (AttributeError, IndexError, TypeError):
-        return "no candidates"
+    def launch():
+        nonlocal nxt
+        m = chain[nxt]
+        nxt += 1
+        pending[_GEMINI_POOL.submit(_gemini_post, m, body, key)] = m
+
+    launch()
+    while pending:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        done, _ = wait(list(pending), timeout=min(remaining, HEDGE_AFTER_S) if nxt < len(chain) else remaining,
+                       return_when=FIRST_COMPLETED)
+        if not done:
+            if nxt < len(chain):
+                logger.info("Gemini {}: {} is slow, also asking {}", what, list(pending.values()), chain[nxt])
+                launch()
+            continue
+        for f in done:
+            m = pending.pop(f)
+            try:
+                data = f.result()
+            except Exception as e:   # one model failing must not sink the turn while others can answer
+                last_error = e
+                logger.warning("Gemini {}: model {} skipped: {}: {}", what, m, type(e).__name__, str(e)[:160])
+                continue
+            text = _rest_text(data)
+            if text:
+                logger.info("Gemini {} via model {}", what, m)
+                return text
+            # Blocked or empty (e.g. a safety stop): try the next model rather than show a blank bubble.
+            empty_from.append(m)
+            logger.warning("Gemini {}: model {} returned no text ({})", what, m, _rest_finish(data))
+        if not pending and nxt < len(chain):
+            launch()
+
+    if time.monotonic() >= deadline:
+        raise TimeoutError(f"Gemini didn't answer within {GEMINI_TIMEOUT_S}s")
+    if last_error and _is_quota_or_rate(last_error):
+        raise AgentQuotaError(
+            "Gemini API quota or rate limit hit for every model tried. Wait a minute, "
+            "try another model via AGENT_MODEL in backend/.env, or enable billing: "
+            "https://ai.google.dev/gemini-api/docs/rate-limits",
+            retry_after=_parse_retry_after_seconds(last_error),
+        )
+    if empty_from:
+        raise RuntimeError(f"No usable {what} from {', '.join(empty_from)}")
+    raise RuntimeError(f"Every Gemini model is busy: {last_error}")
 
 
 class AgentService:
@@ -283,89 +391,42 @@ class AgentService:
         """Run one turn through the model chain, skipping models that hit quota / 404."""
         if not self._key:
             raise RuntimeError("GEMINI_API_KEY is not set")
+        contents = [
+            {"role": h["role"], "parts": [{"text": str(p)} for p in h.get("parts", [])]}
+            for h in gemini_history
+        ]
+        contents.append({"role": "user", "parts": [{"text": user_message}]})
+        body = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": contents,
+            "generationConfig": {
+                "temperature": float(settings.AGENT_TEMPERATURE),
+                "maxOutputTokens": int(settings.AGENT_MAX_TOKENS),
+                # A small, fixed thinking budget: full thinking made replies take 2-8 s and could
+                # use up the token limit, leaving an empty or cut-off reply.
+                "thinkingConfig": {"thinkingBudget": int(settings.AGENT_THINKING_BUDGET)},
+            },
+        }
+        return _run_chain(body, self._key, "reply")
 
-        try:
-            gen_cfg = genai.GenerationConfig(
-                temperature=float(settings.AGENT_TEMPERATURE),
-                max_output_tokens=int(settings.AGENT_MAX_TOKENS),
-            )
-        except Exception:
-            gen_cfg = None
-
-        last_error: Optional[BaseException] = None
-        empty_from = []
-        for model_name in _model_chain():
-            try:
-                uses_sys = False
-                try:
-                    if gen_cfg is not None:
-                        model = genai.GenerativeModel(
-                            model_name,
-                            system_instruction=system_prompt,
-                            generation_config=gen_cfg,
-                        )
-                    else:
-                        model = genai.GenerativeModel(
-                            model_name,
-                            system_instruction=system_prompt,
-                        )
-                    uses_sys = True
-                except TypeError:
-                    if gen_cfg is not None:
-                        model = genai.GenerativeModel(
-                            model_name,
-                            generation_config=gen_cfg,
-                        )
-                    else:
-                        model = genai.GenerativeModel(model_name)
-
-                chat_session = model.start_chat(history=gemini_history)
-
-                # With system_instruction, persona + sensors apply every turn. Without it (old SDK),
-                # fold instructions into each message so follow-ups stay in character.
-                if uses_sys:
-                    full_message = user_message
-                else:
-                    full_message = (
-                        system_prompt
-                        + "\n\n---\nTheir message:\n"
-                        + user_message
-                    )
-
-                # The SDK has no timeout; a stalled call would hang the request forever.
-                # Stop waiting after GEMINI_TIMEOUT_S (under the frontend's 30 s), and drop a late
-                # reply, so the chat history never gets a turn the user was told had failed.
-                future = _GEMINI_POOL.submit(chat_session.send_message, full_message)
-                try:
-                    response = future.result(timeout=GEMINI_TIMEOUT_S)
-                except FuturesTimeout:
-                    raise TimeoutError(f"Gemini didn't answer within {GEMINI_TIMEOUT_S}s")
-                text = _reply_text(response)
-                if text:
-                    logger.info("Gemini reply via model {}", model_name)
-                    return text
-                # Blocked or empty (e.g. a safety stop): try the next model rather than show a blank bubble.
-                empty_from.append(model_name)
-                logger.warning("Gemini model {} returned no text ({})", model_name, _finish_reason(response))
-                continue
-            except Exception as e:
-                last_error = e
-                if _is_quota_or_rate(e) or _is_model_not_found(e):
-                    logger.warning("Gemini model {} skipped: {}", model_name, e)
-                    continue
-                logger.error("Gemini model {} failed: {}: {}", model_name, type(e).__name__, e)
-                raise
-
-        if empty_from and not (last_error and _is_quota_or_rate(last_error)):
-            raise RuntimeError(f"No usable reply from {', '.join(empty_from)}")
-
-        retry = _parse_retry_after_seconds(last_error) if last_error else None
-        hint = (
-            "Gemini API quota or rate limit hit for every model tried. "
-            "Wait a minute, try another model via AGENT_MODEL in backend/.env, "
-            "or enable billing: https://ai.google.dev/gemini-api/docs/rate-limits"
-        )
-        raise AgentQuotaError(hint, retry_after=retry)
+    def transcribe(self, audio: bytes, mime_type: str = "audio/wav") -> str:
+        """Speech to text with Gemini (call mode). Returns "" when nothing was said."""
+        if not self._key:
+            raise RuntimeError("Gemini is not configured")
+        body = {
+            "contents": [{"parts": [
+                {"text": "This is one turn of a voice call, recorded on a laptop microphone. Transcribe exactly "
+                         "what the main speaker says: the person talking directly into the microphone, the "
+                         "loudest and clearest voice. Ignore background conversations, other people in the "
+                         "room, TV, music and echo. Write it in the language spoken. Return only the words, "
+                         "with normal punctuation. No quotes, labels or descriptions. If the main speaker "
+                         "says nothing clear (only background voices or noise), return an empty response."},
+                {"inline_data": {"mime_type": mime_type, "data": base64.b64encode(audio).decode()}},
+            ]}],
+            # Transcription needs no reasoning; thinking off keeps it ~2 s.
+            "generationConfig": {"temperature": 0, "maxOutputTokens": 400, "thinkingConfig": {"thinkingBudget": 0}},
+        }
+        return _run_chain(body, self._key, "transcript").strip('"')
 
     def chat(
         self,

@@ -186,14 +186,14 @@
       camErr = micErr = { name: 'Unsupported' };
     } else {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true });
+        stream = await Devices.open({ video: true, audio: true });
       } catch (e) {
         camErr = e;
         // Mic and camera are separate permissions; try each alone so one doesn't sink the other.
-        try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } }); camErr = null; micErr = e; }
+        try { stream = await Devices.open({ video: true, audio: false }); camErr = null; micErr = e; }
         catch (e2) {
           camErr = e2;
-          try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); micErr = null; }
+          try { stream = await Devices.open({ video: false, audio: true }); micErr = null; }
           catch (e3) { micErr = e3; }
         }
       }
@@ -217,11 +217,39 @@
       setCheck('mic', 'no', describe(micErr));
     }
 
+    await fillPickers(stream);
+
     btn.disabled = false;
     btn.textContent = 'Continue';
     btn.onclick = () => show(4);
     $('btnSkipCheck').textContent = 'Test again';
     $('btnSkipCheck').onclick = runCheck;
+  }
+
+  /** Camera / mic dropdowns, shown once permission makes device names readable. */
+  async function fillPickers(s) {
+    for (const [kind, sel, track] of [
+      ['videoinput', $('camSelect'), s && s.getVideoTracks()[0]],
+      ['audioinput', $('micSelect'), s && s.getAudioTracks()[0]],
+    ]) {
+      const list = await Devices.list(kind);
+      sel.hidden = !track || list.length < 2;   // nothing to choose between
+      if (sel.hidden) continue;
+      // The system default reports as 'default'; find the real device behind it by groupId.
+      const set = track.getSettings();
+      const inUse = list.some(d => d.deviceId === set.deviceId)
+        ? set.deviceId
+        : (list.find(d => d.groupId && d.groupId === set.groupId) || {}).deviceId;
+      sel.innerHTML = '';
+      for (const d of list) {
+        const o = document.createElement('option');
+        o.value = d.deviceId;
+        o.textContent = (d.label || 'Unnamed device').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '');
+        o.selected = d.deviceId === inUse;
+        sel.appendChild(o);
+      }
+      sel.onchange = () => { Devices.save(kind, sel.value); runCheck(); };
+    }
   }
 
   function startMeter(s) {
