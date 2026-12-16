@@ -93,7 +93,7 @@ function friendlyError(err) {
   if (!navigator.onLine) return "You're offline. Check your connection.";
   switch (err && err.kind) {
     case 'timeout': return 'The server took too long to answer (it may be waking up; try again in a moment).';
-    case 'offline': return "Can't reach the EmotionEcho server. Is it running?";
+    case 'offline': return "Can't reach EmotionEcho right now. Check your internet connection and try again.";
     case 'http':
       if (err.status === 429) return err.retryAfter
         ? `Gemini's rate limit was hit. Try again in about ${err.retryAfter}s.`

@@ -275,7 +275,7 @@ const emotionService = (() => {
 
       // Nobody in view — not a reading; tell the UI but don't invent an emotion.
       if (data.no_face) {
-        if (typeof window.onNoFace === 'function') window.onNoFace(data.latency_ms);
+        if (typeof window.onNoFace === 'function') window.onNoFace(data.latency_ms, !!r.too_dark);
         return;
       }
 

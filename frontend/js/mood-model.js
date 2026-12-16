@@ -136,7 +136,7 @@ const moodModel = (() => {
   /* ── Face ────────────────────────────────────────────────────── */
 
   /** Largest face, Haar two-pass exactly as FacePreprocessor.detect_face. */
-  function detectFace(gray) {
+  function detectFaceIn(gray) {
     const faces = new cv.RectVector();
     try {
       cascade.detectMultiScale(gray, faces, 1.1, 5, 0, new cv.Size(60, 60), new cv.Size(0, 0));
@@ -148,6 +148,18 @@ const moodModel = (() => {
       }
       return best;
     } finally { faces.delete(); }
+  }
+
+  /**
+   * Remembers how bright the frame was, so "no face" in a very dark room can say
+   * "too dark" instead. (Re-detecting on a contrast-equalized copy was tried and
+   * dropped: it found faces only erratically and turned near-black noise into readings.)
+   */
+  let lastBrightness = 255;
+  const TOO_DARK = 15;   // mean gray level (0-255); faces were still found at ~9 in tests
+  function detectFace(gray) {
+    lastBrightness = cv.mean(gray)[0];
+    return detectFaceIn(gray);
   }
 
   /**
@@ -288,7 +300,7 @@ const moodModel = (() => {
     if (!ready) throw new Error('Mood models are still loading');
     const t0 = performance.now();
     const [face, voice] = await Promise.all([readFace(video), samples ? readVoice(samples) : null]);
-    if (!face) return { no_face: true, latency_ms: Math.round(performance.now() - t0) };
+    if (!face) return { no_face: true, too_dark: lastBrightness < TOO_DARK, latency_ms: Math.round(performance.now() - t0) };
     const probs = voice ? face.map((f, i) => FACE_WEIGHT * f + AUDIO_WEIGHT * voice[i]) : face;
     const top = argmax(probs);
     return {

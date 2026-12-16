@@ -642,13 +642,14 @@ window.onModelProgress = (p) => {
 };
 
 // ── No face in frame: say so instead of showing a stale/guessed emotion ──
-window.onNoFace = (latencyMs) => {
+window.onNoFace = (latencyMs, tooDark) => {
   if (!sessionActive) return;
   const pillGlyph = document.getElementById('pillGlyph');
   const pillLabel = document.getElementById('pillLabel');
   const pillConf  = document.getElementById('pillConf');
   if (pillGlyph) pillGlyph.dataset.e = 'none';
-  if (pillLabel) pillLabel.textContent = 'no face in view';
+  // A very dark frame isn't "nobody here": say what would actually help.
+  if (pillLabel) pillLabel.textContent = tooDark ? 'too dark to see you' : 'no face in view';
   if (pillConf)  pillConf.textContent  = '';
   const lb = document.getElementById('latencyBadge');
   if (lb && latencyMs != null) { lb.style.display = 'block'; lb.textContent = Math.round(latencyMs) + 'ms'; }
