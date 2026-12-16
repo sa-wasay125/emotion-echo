@@ -1,0 +1,17 @@
+# Only the site (frontend/), the API (api/, backend/) and their config are deployed.
+# Leading slashes anchor to the repo root (frontend/models and backend/models must stay).
+/.claude
+/.git
+/ml
+/models
+/tests
+/docs
+/deployment
+/scripts
+/notebooks
+/data
+**/__pycache__
+**/*.pth
+**/*.onnx
+/backend/.env
+/backend/README.md

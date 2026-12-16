@@ -3,12 +3,25 @@
  * Centralised constants for the entire frontend.
  */
 
+const CONFIG_IS_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|)$/.test(location.hostname);
+
 const CONFIG = {
-  /** FastAPI backend base URL — change for production.
-   *  Dev override: localStorage.setItem('ee_api_base', 'http://localhost:8010') */
+  /** Backend base URL. On this machine (localhost) it's the local FastAPI server; on the
+   *  live site the API is served from the same address under /api (Vercel functions).
+   *  Override for testing: localStorage.setItem('ee_api_base', 'http://localhost:8010') */
   API_BASE: (() => {
-    try { return localStorage.getItem('ee_api_base') || 'http://localhost:8000'; }
-    catch { return 'http://localhost:8000'; }
+    let override = null;
+    try { override = localStorage.getItem('ee_api_base'); } catch {}
+    return override || (CONFIG_IS_LOCAL ? 'http://localhost:8000' : '/api');
+  })(),
+
+  /** Where the browser downloads the mood models (ml/export_onnx.py) from: a local copy in
+   *  frontend/models/ during development, the public Hugging Face model repo when live. */
+  MODEL_BASE: (() => {
+    let override = null;
+    try { override = localStorage.getItem('ee_model_base'); } catch {}
+    return override || (CONFIG_IS_LOCAL ? 'models/'
+      : 'https://huggingface.co/sa-wasay/emotion-echo-models/resolve/main/');
   })(),
 
   /** Endpoints */
@@ -16,6 +29,7 @@ const CONFIG = {
     health:         '/health',
     emotionDetect:  '/emotion/detect',
     emotionRealtime:'/emotion/realtime',
+    emotionReading: '/emotion/reading',
     chatMessage:    '/chat/message',
     chatWrapup:     '/chat/wrapup',
     chatVoice:      '/chat/voice',

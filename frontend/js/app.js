@@ -351,7 +351,7 @@ async function startSession() {
     const video = document.getElementById('videoEl');
     if (video) video.classList.add('active');
     if (noCam) noCam.style.display = 'none';
-    emotionService.startTracking();
+    emotionService.startTracking();   // also starts the one-time mood model download
   } else {
     // Chat-only mode: no camera means no mood reads, but Sam still talks.
     if (controls) controls.style.display = 'none';
@@ -385,7 +385,6 @@ async function startSession() {
   apiFetch(CONFIG.ENDPOINTS.health, {}, 15000).then(h => {
     if (!sessionActive) return;
     if (!h.agent_available) chatService.appendSystem("Chat isn't set up on the server (no Gemini API key), so replies won't come through.");
-    else if (!h.ml_models_loaded) chatService.appendSystem('The mood models are still loading. Mood reads will start once they are ready.');
   }).catch(err => {
     if (sessionActive) chatService.appendSystem(friendlyError(err) + " Messages won't send and your mood can't be read until it's back.");
   });
@@ -574,17 +573,18 @@ async function showWrapup(sessionId) {
 
   let data = null, wrapErr = null;
   try {
-    data = await apiFetch(CONFIG.ENDPOINTS.chatWrapup, {
+    data = await session.sync(state => apiFetch(CONFIG.ENDPOINTS.chatWrapup, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         session_id: sessionId,
+        state,
         buddy_name: _buddyName,
         buddy_vibe: localStorage.getItem('ee_avatar_vibe') || '',
         user_name:  _userName,
         duration_s: Math.round((Date.now() - sessionStartedAt) / 1000),
       }),
-    }, 25000);
+    }, 25000));
   } catch (err) { wrapErr = err; }
 
   const summary = data && data.summary;
@@ -631,6 +631,15 @@ if (wrapupEl) {
     if (e.key === 'Escape' && wrapupEl.classList.contains('open')) document.getElementById('wuClose').click();
   });
 }
+
+// ── Mood models download once (first session), then come from the browser cache ──
+window.onModelProgress = (p) => {
+  if (!sessionActive || moodModel.ready) return;
+  const pillLabel = document.getElementById('pillLabel');
+  const pillConf  = document.getElementById('pillConf');
+  if (pillLabel) pillLabel.textContent = p < 0.99 ? `getting mood reading ready… ${Math.round(p * 100)}%` : 'starting mood reading…';
+  if (pillConf)  pillConf.textContent  = '';
+};
 
 // ── No face in frame: say so instead of showing a stale/guessed emotion ──
 window.onNoFace = (latencyMs) => {
@@ -725,15 +734,13 @@ async function checkHealth(attempt = 0) {
   if (sessionActive || sessionStarting) return;
   if (err) {
     setStatus(err.kind === 'http' ? 'Server error' : err.kind === 'timeout' ? 'Connecting…' : 'Server offline', false);
-  } else if (!h.ml_models_loaded) {
-    setStatus('Warming up', false);
   } else if (!h.agent_available) {
     setStatus('Chat unavailable', false);
   } else {
     setStatus('Ready', false);
     return;
   }
-  // Keep checking for ~2 minutes (models take a while to load on a cold start).
+  // Keep checking for ~2 minutes (a sleeping server can take a while to answer).
   if (attempt < 24) setTimeout(() => checkHealth(attempt + 1), 5000);
 }
 checkHealth();

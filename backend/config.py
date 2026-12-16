@@ -35,6 +35,9 @@ class Settings(BaseSettings):
 
     # CORS
     CORS_ORIGINS: list = ["http://localhost:5500", "http://127.0.0.1:5500", "http://localhost:8000", "http://localhost:3000", "http://localhost:5173"]
+    # Extra allowed origins as a regex, e.g. the live site and its Vercel previews:
+    # ^https://emotion-echo(-[a-z0-9-]+)?\.vercel\.app$   (set on the deployed server)
+    CORS_ORIGIN_REGEX: str = ""
 
     class Config:
         env_file = "backend/.env"       # run from project root: python -m backend.main

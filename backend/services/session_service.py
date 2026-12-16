@@ -30,6 +30,7 @@ SMOOTH_WINDOW = 3            # confidence-weighted vote over last N scans → st
 MIN_CONFIDENCE = 0.40        # below this a reading is too unsure to count (7 classes: chance ≈ 0.14)
 SESSION_TTL_SECONDS = settings.SESSION_TIMEOUT   # inactivity before a session expires (default 1h)
 READING_LOG_LIMIT = 720      # full-session log for the wrap-up summary (~2h at 10s scans)
+STATE_MESSAGES_LIMIT = 60    # conversation turns carried in the client-held state
 RECOVERY_READINGS = 3        # consecutive non-negative readings after a low point = recovered
 
 
@@ -53,6 +54,72 @@ class Session:
         self.readings_since_low: int = 0
         self.feeling_better_fired: bool = False
         self.feeling_better_at: Optional[float] = None
+
+    # ── Client-held state ─────────────────────────────────────────────
+    # Serverless hosting keeps nothing between requests, so the browser holds the session
+    # and sends it back with each call. The same logic runs either way.
+    def to_state(self) -> dict:
+        def reading(e):
+            return {"emotion": e["emotion"], "confidence": round(float(e["confidence"]), 4),
+                    "timestamp": round(float(e["timestamp"]), 1)}
+        return {
+            "v": 1,
+            "created_at": round(self.created_at, 1),
+            "emotion_history": [reading(e) for e in self.emotion_history],
+            "reading_log": [reading(e) for e in self.reading_log],
+            "smoothed_emotion": self.smoothed_emotion,
+            "smoothed_confidence": round(float(self.smoothed_confidence), 4),
+            "last_emotion": self.last_emotion,
+            "conversation_history": [
+                {"role": m["role"], "content": m["content"], "timestamp": round(float(m.get("timestamp", 0)), 1)}
+                for m in self.conversation_history[-STATE_MESSAGES_LIMIT:]
+            ],
+            "had_low": self.had_low,
+            "low_source": self.low_source,
+            "readings_since_low": self.readings_since_low,
+            "feeling_better_fired": self.feeling_better_fired,
+            "feeling_better_at": self.feeling_better_at,
+        }
+
+    @classmethod
+    def from_state(cls, session_id: str, d: dict) -> "Session":
+        """Rebuild a session from client-held state. Anything malformed is dropped, never trusted."""
+        s = cls(session_id)
+        if not isinstance(d, dict):
+            return s
+        labels = set(EMOTION_VALENCE)
+
+        def readings(items, limit):
+            out = []
+            for e in (items if isinstance(items, list) else [])[-limit:]:
+                try:
+                    em, conf = str(e["emotion"]), float(e["confidence"])
+                    if em in labels and 0.0 <= conf <= 1.0:
+                        out.append({"emotion": em, "confidence": conf, "timestamp": float(e.get("timestamp") or 0)})
+                except (KeyError, TypeError, ValueError):
+                    continue
+            return out
+
+        s.emotion_history.extend(readings(d.get("emotion_history"), EMOTION_HISTORY_LIMIT))
+        s.reading_log.extend(readings(d.get("reading_log"), READING_LOG_LIMIT))
+        msgs = d.get("conversation_history")
+        for m in (msgs if isinstance(msgs, list) else [])[-STATE_MESSAGES_LIMIT:]:
+            if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str):
+                s.conversation_history.append({"role": m["role"], "content": m["content"][:4000],
+                                               "timestamp": float(m.get("timestamp") or 0)})
+        try:
+            s.created_at = float(d.get("created_at") or s.created_at)
+            s.readings_since_low = max(0, int(d.get("readings_since_low") or 0))
+            s.feeling_better_at = float(d["feeling_better_at"]) if d.get("feeling_better_at") else None
+        except (TypeError, ValueError):
+            pass
+        s.had_low = bool(d.get("had_low"))
+        s.low_source = d.get("low_source") if d.get("low_source") in ("sensors", "words") else None
+        s.feeling_better_fired = bool(d.get("feeling_better_fired"))
+        if s.emotion_history:
+            s.smoothed_emotion, s.smoothed_confidence = s._smooth()
+            s.last_emotion = s.emotion_history[-1]["emotion"]
+        return s
 
     # ── Emotion readings ──────────────────────────────────────────────
     def _smooth(self) -> tuple[str, float]:
@@ -242,6 +309,15 @@ class SessionService:
         if session_id not in self._sessions:
             self._sessions[session_id] = Session(session_id)
         return self._sessions[session_id]
+
+    def restore(self, session_id: str, state: Optional[dict]) -> Session:
+        """Use the client-held state when it's sent (serverless), else the in-memory session."""
+        if state is None:
+            return self.get_or_create(session_id)
+        self._cleanup_expired()
+        session = Session.from_state(session_id, state)
+        self._sessions[session_id] = session
+        return session
 
     def get(self, session_id: str) -> Optional[Session]:
         return self._sessions.get(session_id)

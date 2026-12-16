@@ -107,18 +107,19 @@ const chatService = (() => {
 
     let data;
     try {
-      data = await apiFetch(CONFIG.ENDPOINTS.chatMessage, {
+      data = await session.sync(state => apiFetch(CONFIG.ENDPOINTS.chatMessage, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           session_id:   session.id,
+          state,
           user_message: text,
           buddy_name:   localStorage.getItem('ee_avatar_name') || 'Sam',
           buddy_vibe:   localStorage.getItem('ee_avatar_vibe') || '',
           user_name:    localStorage.getItem('ee_user_name') || 'friend',
           opening_line: opening,
         }),
-      }, 30000);
+      }, 30000));
       opening = '';   // the backend has it in the session history now
     } catch (err) {
       showTyping(false);
@@ -179,7 +180,10 @@ const chatService = (() => {
     form.append('opening_line', opening);
     let data;
     try {
-      data = await apiFetch(CONFIG.ENDPOINTS.chatVoice, { method: 'POST', body: form }, 30000);
+      data = await session.sync(state => {
+        if (state) form.append('state', JSON.stringify(state));
+        return apiFetch(CONFIG.ENDPOINTS.chatVoice, { method: 'POST', body: form }, 30000);
+      });
     } catch (err) {
       showTyping(false);
       sending = false;

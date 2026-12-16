@@ -3,8 +3,7 @@ fastapi==0.104.1
 uvicorn[standard]==0.24.0
 python-multipart==0.0.6
 
-# AI Agent (Gemini)
-google-generativeai==0.7.2
+# AI Agent: Gemini is called over REST with httpx (below)
 
 # Data validation
 pydantic==2.5.0

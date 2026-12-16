@@ -226,3 +226,8 @@ ml/datasets/
 # ML temporary files
 ml/temp_uploads/
 ml/*.zip
+
+# Browser mood models (built by ml/export_onnx.py; hosted on Hugging Face when live)
+ml/onnx/
+frontend/models/*.onnx
+.vercel

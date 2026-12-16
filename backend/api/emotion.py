@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from loguru import logger
 
 from backend.services.ml_service import ml_service
-from backend.services.session_service import session_service
+from backend.api.reading import apply_reading
 
 
 router = APIRouter(prefix="/emotion", tags=["emotion"])
@@ -61,6 +61,7 @@ async def realtime_emotion(
     session_id: str = Form(...),
     face_image: UploadFile = File(...),
     audio_file: UploadFile = File(None),
+    state: str = Form(""),
 ):
     """
     Lightweight continuous emotion tracking.
@@ -100,50 +101,11 @@ async def realtime_emotion(
 
         elapsed_ms = round((time.time() - start) * 1000, 1)
 
-        # Nobody in view (and no usable voice) — not a reading. Don't let a guess
-        # about an empty frame into the session's mood history.
-        if not result.get("success", False):
-            if result.get("no_face"):
-                session_service.get_or_create(session_id)
-                return JSONResponse(content={
-                    "emotion": None, "confidence": 0.0, "no_face": True,
-                    "counted": False, "latency_ms": elapsed_ms, "feeling_better": False,
-                })
+        if not result.get("success", False) and not result.get("no_face"):
             raise HTTPException(status_code=500, detail=result.get("error") or "Prediction failed")
-
-        emotion = result.get("emotion", "neutral")
-        confidence = result.get("confidence", 0.0)
-
-        # Update session — this is the only side-effect of this endpoint
-        counted = session_service.update_emotion(session_id, emotion, confidence)
-
-        # Return the session-smoothed label + its confidence so UI and agent context
-        # match. Before any reading has counted, show the raw one.
-        sess = session_service.get(session_id)
-        has_history = bool(sess and sess.emotion_history)
-        display_emotion = sess.smoothed_emotion if has_history else emotion
-        display_conf = sess.smoothed_confidence if has_history else confidence
-
-        out = {
-            "emotion": display_emotion,
-            "confidence": round(display_conf, 4),
-            "raw_emotion": emotion,
-            "raw_confidence": round(confidence, 4),
-            "counted": counted,
-            "latency_ms": elapsed_ms,
-        }
-        if result.get("mode"):
-            out["mode"] = result["mode"]
-        if result.get("face_emotion") is not None:
-            out["face_emotion"] = result["face_emotion"]
-        if result.get("audio_emotion") is not None:
-            out["audio_emotion"] = result["audio_emotion"]
-
-        # Day 10 — one-shot: sensors show recovery after a low point.
-        # Only reached from scans when the user hasn't said it in chat first.
-        out["feeling_better"] = bool(sess and sess.check_feeling_better())
-
-        return JSONResponse(content=out)
+        if not result.get("success", False):
+            result = {"no_face": True}
+        return JSONResponse(content=apply_reading(session_id, _parse_state(state), result, elapsed_ms))
 
     except HTTPException:
         raise
@@ -154,3 +116,14 @@ async def realtime_emotion(
         for path in [face_path, audio_path]:
             if path and os.path.exists(path):
                 os.unlink(path)
+
+def _parse_state(raw: str):
+    """Client-held session state, sent as JSON in a form field. Empty = use the server's memory."""
+    if not raw:
+        return None
+    try:
+        import json
+        d = json.loads(raw)
+        return d if isinstance(d, dict) else None
+    except ValueError:
+        return None

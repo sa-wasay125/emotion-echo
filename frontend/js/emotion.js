@@ -44,42 +44,8 @@ const emotionService = (() => {
     return '';
   }
 
-  function writeAscii(view, offset, s) {
-    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
-  }
-
-  /** Float32 mono → 16-bit PCM WAV Blob at sampleRate Hz (backend / librosa friendly). */
-  function encodeWavPCM16(samples, sampleRate) {
-    const numChannels = 1;
-    const bitsPerSample = 16;
-    const blockAlign = (numChannels * bitsPerSample) / 8;
-    const byteRate = sampleRate * blockAlign;
-    const dataSize = samples.length * 2;
-    const buffer = new ArrayBuffer(44 + dataSize);
-    const view = new DataView(buffer);
-    writeAscii(view, 0, 'RIFF');
-    view.setUint32(4, 36 + dataSize, true);
-    writeAscii(view, 8, 'WAVE');
-    writeAscii(view, 12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, numChannels, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, byteRate, true);
-    view.setUint16(32, blockAlign, true);
-    view.setUint16(34, bitsPerSample, true);
-    writeAscii(view, 36, 'data');
-    view.setUint32(40, dataSize, true);
-    let off = 44;
-    for (let i = 0; i < samples.length; i++, off += 2) {
-      const x = Math.max(-1, Math.min(1, samples[i]));
-      view.setInt16(off, x < 0 ? x * 0x8000 : x * 0x7fff, true);
-    }
-    return new Blob([buffer], { type: 'audio/wav' });
-  }
-
-  /** Decode recorded blob and emit 16 kHz mono WAV for predict_audio / fusion. */
-  async function blobToWav16kMono(blob) {
+  /** Decode a recorded blob to 16 kHz mono samples for the voice model. */
+  async function blobTo16kMono(blob) {
     const ab = await blob.arrayBuffer();
     const ctx = new AudioContext();
     try {
@@ -103,7 +69,7 @@ const emotionService = (() => {
         const t = srcPos - i0;
         out[i] = mono[i0] * (1 - t) + mono[i1] * t;
       }
-      return encodeWavPCM16(out, targetSr);
+      return out;
     } finally {
       await ctx.close();
     }
@@ -111,9 +77,6 @@ const emotionService = (() => {
 
   /* ── DOM refs ───────────────────────────────────────────────── */
   const video   = document.getElementById('videoEl');
-  // Capture canvas is off-DOM (the Day-5 layout no longer ships a <canvas>).
-  const canvas  = document.createElement('canvas');
-  const ctx     = canvas.getContext('2d');
 
   /* ── Callbacks (set by app.js) ──────────────────────────────── */
   let onResult  = () => {};
@@ -148,21 +111,7 @@ const emotionService = (() => {
     await requestCamera();
   }
 
-  /* ── Capture frame as JPEG blob ─────────────────────────────── */
-  function captureFrame() {
-    if (!video.videoWidth) return Promise.resolve(null);   // stream not producing frames yet
-    canvas.width  = video.videoWidth;
-    canvas.height = video.videoHeight;
-    // The <video> is only mirrored with CSS for display; its frames are the true
-    // camera image, so draw them as-is (no flip).
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-    return new Promise(resolve =>
-      canvas.toBlob(resolve, 'image/jpeg', 0.85)
-    );
-  }
-
-  /* ── Audio: prefer raw PCM → WAV (reliable for librosa); WebM decode as fallback ─ */
+  /* ── Audio: raw PCM at 16 kHz for the voice model; WebM decode as fallback ─ */
   function recordAudioClipWebmFallback(durationMs, resolve) {
     const audioTrack = stream.getAudioTracks()[0];
     if (!audioTrack || audioTrack.readyState === 'ended') return resolve(null);
@@ -185,9 +134,9 @@ const emotionService = (() => {
           resolve(null);
           return;
         }
-        blobToWav16kMono(wrapped)
-          .then(wav => resolve(wav))
-          .catch(() => resolve(wrapped));
+        blobTo16kMono(wrapped)
+          .then(samples => resolve(samples))
+          .catch(() => resolve(null));
       };
       mediaRecorder.onerror = () => resolve(null);
       mediaRecorder.start(Math.min(250, durationMs));
@@ -272,7 +221,7 @@ const emotionService = (() => {
             const t = srcPos - i0;
             out[i] = merged[i0] * (1 - t) + merged[i1] * t;
           }
-          resolve(encodeWavPCM16(out, targetSr));
+          resolve(out);
         }, durationMs);
       })();
     });
@@ -288,26 +237,38 @@ const emotionService = (() => {
     if (document.hidden) return;
     if (!faceEnabled) return;   // face is the required signal; pause when off
 
+    // The mood models run on this device; they download once, on the first session.
+    if (!moodModel.ready) {
+      moodModel.load(p => { if (typeof window.onModelProgress === 'function') window.onModelProgress(p); })
+        .then(() => { if (isRunning) detect(); })   // first reading as soon as they're ready
+        .catch(err => { console.warn('Mood models failed to load:', err.message); onError("Mood reading couldn't start: " + err.message); });
+      return;
+    }
+
     inFlight = true;
     const myRun = runId;
     try {
-      const [frameBlob, audioBlob] = await Promise.all([
-        captureFrame(),
-        recordAudioClip(2500),
-      ]);
+      // Read the mood here, on the device: the camera frame and mic clip never leave it.
+      const samples = await recordAudioClip(2500);
+      if (!isRunning || myRun !== runId) return;
+      const r = await moodModel.read(video, samples);
 
-      if (!frameBlob) return;
-
-      const form = new FormData();
-      form.append('session_id', session.id);
-      form.append('face_image', frameBlob, 'frame.jpg');
-      if (audioBlob && audioBlob.size > 0) {
-        const name = audioBlob.type.includes('wav') ? 'audio.wav' : 'audio.bin';
-        form.append('audio_file', audioBlob, name);
-      }
-
-      const t0 = performance.now();
-      const data = await apiFetch(CONFIG.ENDPOINTS.emotionRealtime, { method: 'POST', body: form }, 15000);
+      // Only the result goes to the server, which keeps the session's smoothed mood.
+      const data = await session.sync(state => apiFetch(CONFIG.ENDPOINTS.emotionReading, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session_id: session.id, state,
+          no_face: !!r.no_face,
+          emotion: r.emotion || null,
+          confidence: r.confidence || 0,
+          face_emotion: r.face_emotion || null,
+          audio_emotion: r.audio_emotion || null,
+          mode: r.mode || null,
+          latency_ms: r.latency_ms || 0,
+        }),
+      }, 15000));
+      const t0 = performance.now() - (r.latency_ms || 0);
       if (!isRunning || myRun !== runId) return;   // session ended while this scan was in flight
       if (failStreak >= 3 && typeof window.onSensingRecovered === 'function') window.onSensingRecovered();
       failStreak = 0;

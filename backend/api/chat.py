@@ -38,6 +38,7 @@ class ChatRequest(BaseModel):
     buddy_vibe: str = Field("", max_length=80)   # personality picked in onboarding, e.g. "calm & gentle"
     user_name: str = Field("friend", max_length=40)
     opening_line: str = Field("", max_length=500)        # the buddy's on-screen greeting; sent with the first message
+    state: Optional[dict] = None                         # client-held session (serverless hosting)
 
 
 class WrapUpRequest(BaseModel):
@@ -46,6 +47,7 @@ class WrapUpRequest(BaseModel):
     duration_s: Optional[int] = None   # measured by the client from Start → End
     buddy_name: str = "Sam"
     user_name: str = "friend"
+    state: Optional[dict] = None
 
 
 @router.post("/message")
@@ -61,7 +63,7 @@ async def chat_message(request: ChatRequest):
     LLM is invoked here — not in /emotion/realtime.
     """
     # Gracefully handle missing sessions (e.g. first message before any emotion read)
-    session = session_service.get_or_create(request.session_id)
+    session = session_service.restore(request.session_id, request.state)
 
     # The greeting the user is replying to was shown client-side; put it in the
     # history so the reply follows on from it instead of greeting them again.
@@ -126,6 +128,7 @@ async def chat_message(request: ChatRequest):
             "trend": trend if session.emotion_history else None,
         },
         "feeling_better": feeling_better,
+        "state": session.to_state(),
     })
 
 
@@ -147,6 +150,7 @@ async def chat_voice(
     buddy_vibe: str = Form("", max_length=80),
     user_name: str = Form("friend", max_length=40),
     opening_line: str = Form("", max_length=500),
+    state: str = Form(""),
 ):
     """Call mode: one spoken turn. Gemini transcribes it, then it goes through /message."""
     if not agent_service.is_ready():
@@ -169,9 +173,14 @@ async def chat_voice(
     text = text[:MAX_MESSAGE_CHARS].strip()
     if not text:
         return JSONResponse(content={"transcript": "", "reply": None})
+    try:
+        parsed = json.loads(state) if state else None
+    except ValueError:
+        parsed = None
     resp = await chat_message(ChatRequest(
         session_id=session_id, user_message=text, buddy_name=buddy_name,
         buddy_vibe=buddy_vibe, user_name=user_name, opening_line=opening_line,
+        state=parsed if isinstance(parsed, dict) else None,
     ))
     body = json.loads(resp.body)
     body["transcript"] = text
@@ -185,7 +194,8 @@ async def chat_wrapup(request: WrapUpRequest):
     End-of-session wrap-up: mood journey + stats, and a short closing note from Sam.
     The note falls back to a template if Gemini is unavailable, so the card always renders.
     """
-    session = session_service.get(request.session_id)
+    session = (session_service.restore(request.session_id, request.state)
+               if request.state is not None else session_service.get(request.session_id))
     if session is None:
         return JSONResponse(content={"summary": None, "closing_note": None, "note_source": "none"})
 

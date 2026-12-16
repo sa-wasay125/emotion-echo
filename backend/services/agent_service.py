@@ -1,6 +1,6 @@
 """
 Agent Service — EmotionEcho
-Google Gemini via google-generativeai; tries several models when one hits 429 / quota.
+Google Gemini over its REST API (httpx); races a backup model when one is slow, skips ones out of quota.
 """
 
 import base64
@@ -14,7 +14,6 @@ from typing import List, Optional
 
 from loguru import logger
 
-import google.generativeai as genai
 
 from backend.config import settings
 
@@ -340,7 +339,6 @@ class AgentService:
         self._key = _get_api_key()
 
         if self._key:
-            genai.configure(api_key=self._key)
             logger.info("✓ Gemini agent configured successfully")
         else:
             logger.warning("No GEMINI_API_KEY or GOOGLE_API_KEY found - agent disabled")

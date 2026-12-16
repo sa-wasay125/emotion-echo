@@ -13,7 +13,7 @@ from backend.config import settings
 from backend.models.schemas import HealthResponse
 from backend.services.ml_service import ml_service
 from backend.services.agent_service import agent_service
-from backend.api import emotion, chat
+from backend.api import emotion, chat, reading
 
 # Configure logging
 logger.remove()
@@ -36,6 +36,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -43,6 +44,7 @@ app.add_middleware(
 
 # Include routers
 app.include_router(emotion.router)
+app.include_router(reading.router)
 app.include_router(chat.router)
 
 

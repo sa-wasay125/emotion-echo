@@ -1,0 +1,8 @@
+# Live API on Vercel (api/index.py). The full local backend, with the ML models,
+# uses backend/requirements.txt.
+fastapi==0.104.1
+python-multipart==0.0.6
+pydantic==2.5.0
+pydantic-settings==2.1.0
+loguru==0.7.2
+httpx>=0.27
