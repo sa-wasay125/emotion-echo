@@ -12,8 +12,15 @@ Type to them, or talk out loud like a video call.
 
 <br/>
 
+### [▶ Try it live: emotion-echo-ten.vercel.app](https://emotion-echo-ten.vercel.app)
+
+<sub>Free, no sign-up. Works best in Chrome or Edge. The first visit downloads the mood models (about 180 MB) once; after that they load from your browser's cache.</sub>
+
+<br/>
+
 [**How it works**](#how-it-works) &nbsp;·&nbsp;
 [**Two ways to talk**](#two-ways-to-talk) &nbsp;·&nbsp;
+[**Deploying**](#deploying) &nbsp;·&nbsp;
 [**Getting started**](#getting-started) &nbsp;·&nbsp;
 [**API**](#api) &nbsp;·&nbsp;
 [**Roadmap**](#roadmap)
@@ -314,7 +321,7 @@ EmotionEcho is being built as an 18-day project.
 - [x] **Live testing:** real camera and mic in Chrome; picks real devices over virtual ones; steadier mood reads
 - [x] **Call mode:** talk out loud with tap-to-talk, Gemini transcription, backup models when Gemini is busy (28 backend tests)
 - [x] **Day 17:** deployed for free: mood models run in the browser (ONNX), API on Vercel, model files on the Hugging Face Hub (34 backend tests)
-- [ ] **Day 18:** test the live app on real devices, fix what turns up, launch
+- [x] **Day 18:** launched: live checks on desktop, phone and tablet layouts and a full call with Leo; fixed the mic opening twice at the start of a call
 
 <br/>
 

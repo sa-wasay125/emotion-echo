@@ -35,18 +35,29 @@ const listener = (() => {
   let silentMs = 0, warnedSilent = false;
   let handlers = { onLevel: () => {}, onSpeechStart: () => {}, onFinal: () => {}, onError: () => {}, onSilentMic: () => {}, onBlip: () => {} };
 
-  async function open() {
-    if (ctx) return;
-    stream = await Devices.open({ video: false, audio: true });
-    ctx = new AC();
-    src = ctx.createMediaStreamSource(stream);
-    proc = ctx.createScriptProcessor(2048, 1, 1);
-    proc.onaudioprocess = onAudio;
-    src.connect(proc);
-    proc.connect(ctx.destination);   // required for the node to run; it outputs silence
+  // The mic is opened once and shared: warm() at the start of a call and a quick first tap
+  // used to open it twice, leaving a second stream feeding the same recording.
+  let opening = null;
+  function open() {
+    if (ctx) return Promise.resolve();
+    if (!opening) {
+      const myOpen = opening = (async () => {
+        const s = await Devices.open({ video: false, audio: true });
+        if (opening !== myOpen) { s.getTracks().forEach(t => t.stop()); return; }   // released meanwhile
+        stream = s;
+        ctx = new AC();
+        src = ctx.createMediaStreamSource(stream);
+        proc = ctx.createScriptProcessor(2048, 1, 1);
+        proc.onaudioprocess = onAudio;
+        src.connect(proc);
+        proc.connect(ctx.destination);   // required for the node to run; it outputs silence
+      })().finally(() => { if (opening === myOpen) opening = null; });
+    }
+    return opening;
   }
 
   function close() {
+    opening = null;
     try { proc && proc.disconnect(); src && src.disconnect(); } catch {}
     if (stream) stream.getTracks().forEach(t => t.stop());
     if (ctx) ctx.close().catch(() => {});
@@ -181,6 +192,7 @@ const listener = (() => {
       wanted = true;
       try {
         await open();
+        if (!wanted || !ctx) return;   // released while the mic was opening
         if (ctx.state === 'suspended') await ctx.resume();
       } catch (e) {
         wanted = false;
