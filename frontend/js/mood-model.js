@@ -112,8 +112,9 @@ const moodModel = (() => {
       ]);
 
       ort.env.wasm.wasmPaths = ORT_WASM;
+      ort.env.logLevel = 'error';   // its harmless 'Unknown CPU vendor' warning shows up as a console error
       ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
-      const opts = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
+      const opts = { executionProviders: ['wasm'], graphOptimizationLevel: 'all', logSeverityLevel: 3 };
       [faceSess, audioSess] = await Promise.all([
         ort.InferenceSession.create(faceBuf, opts),
         ort.InferenceSession.create(audioBuf, opts),
