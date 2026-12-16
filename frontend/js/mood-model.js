@@ -294,13 +294,14 @@ const moodModel = (() => {
   const argmax = (p) => p.reduce((b, v, i) => (v > p[b] ? i : b), 0);
 
   /**
-   * One mood reading from a video frame and an optional voice clip.
+   * One mood reading from a video frame and an optional voice clip (16 kHz samples) or an
+   * already-read voice tone (voiceProbs, e.g. from the user's last spoken call turn).
    * Returns { no_face: true } or { emotion, confidence, mode, face_emotion, audio_emotion, latency_ms }.
    */
-  async function read(video, samples) {
+  async function read(video, samples, voiceProbs = null) {
     if (!ready) throw new Error('Mood models are still loading');
     const t0 = performance.now();
-    const [face, voice] = await Promise.all([readFace(video), samples ? readVoice(samples) : null]);
+    const [face, voice] = await Promise.all([readFace(video), voiceProbs || (samples ? readVoice(samples) : null)]);
     if (!face) return { no_face: true, too_dark: lastBrightness < TOO_DARK, latency_ms: Math.round(performance.now() - t0) };
     const probs = voice ? face.map((f, i) => FACE_WEIGHT * f + AUDIO_WEIGHT * voice[i]) : face;
     const top = argmax(probs);

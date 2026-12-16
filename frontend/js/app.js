@@ -100,31 +100,45 @@ function samTalkStop() {
   if (samSpeaking) samSpeaking.classList.remove('visible');
 }
 
-/** Speak a line as Sam; lip-syncs to audio, or falls back to a timed pulse. onDone runs when it finishes. */
+/**
+ * Speak a line as the buddy; lip-syncs to audio, or falls back to a timed pulse.
+ * onDone runs when it finishes. In a call the mic is freed first: on a phone with a
+ * Bluetooth headset an open mic keeps the headset in phone-call mode, where this voice
+ * can't be heard, and switching back takes a moment.
+ */
+const BT_SETTLE_MS = 700;
+let speakToken = 0;
 function speakAsSam(text, onDone) {
-  const done = () => { samTalkStop(); if (onDone) onDone(); };
-  const willSpeak =
-    typeof voice !== 'undefined' &&
-    voice.speak(text, { onStart: samTalkStart, onEnd: done });
-
-  if (!willSpeak) {
-    // Muted or TTS unavailable — pulse the mouth for a believable beat.
+  const my = ++speakToken;
+  const done = () => {
+    if (my !== speakToken) return;
+    samTalkStop();
+    if (talkState === 'speaking') setTalk('off');
+    if (onDone) onDone();
+  };
+  if (listener.hearing) { done(); return; }   // never talk over someone mid-sentence
+  listener.release();
+  const wait = voice.isMobile ? Math.max(0, BT_SETTLE_MS - listener.closedAgo) : 0;
+  setTimeout(() => {
+    if (my !== speakToken) return;
+    const willSpeak = typeof voice !== 'undefined' && voice.speak(text, { onStart: samTalkStart, onEnd: done });
+    if (willSpeak) { if (sessionActive && callMode() === 'call') setTalk('speaking'); return; }
+    // Muted or TTS unavailable: pulse the mouth for a believable beat.
     samTalkStart();
     const ms = Math.min(4000, 1200 + (text ? String(text).length * 22 : 1800));
     setTimeout(done, ms);
-  }
+  }, wait);
 }
 
-// Sam replied: bump unread if the panel is closed, and speak it aloud.
+// Buddy replied: bump unread if the panel is closed, and speak it aloud.
 window.onSamReply = (text) => {
   if (!chatOpen && callMode() === 'chat') window.incrementUnread();
   speakAsSam(text || '', () => resumeListening());
 };
 
-// ── Call mode: talk out loud instead of typing ──
+// ── Call or chat: chosen when a session starts ──
 const MODE_KEY = 'ee_mode';
 const caption  = document.getElementById('callCaption');
-const modeBtn  = document.getElementById('modeBtn');
 function callMode() {
   return (localStorage.getItem(MODE_KEY) === 'call' && listener.supported) ? 'call' : 'chat';
 }
@@ -134,9 +148,11 @@ function setCaption(text, state) {
   caption.textContent = text || '';
   caption.dataset.state = state || '';
 }
-// Call mode is tap-to-talk, like a voice message: tap Talk (or Space) to start, tap again to
-// send; or hold Space while talking and let go. Tested live, hands-free listening answered
-// other people in the room, and no silence rule could tell when the user had finished.
+
+// Call mode is hands-free, like a phone call: just talk, and the buddy answers when you
+// pause. The mic and the buddy's voice take turns, so it never hears itself. The status
+// chip says whose turn it is; tapping it (or Space) is optional: it sends what you've said
+// right away, or cuts the buddy off so you can talk.
 const talkBtn = document.getElementById('talkBtn');
 let talkState = 'off';
 function setTalk(state) {
@@ -145,61 +161,53 @@ function setTalk(state) {
   talkBtn.hidden = state === 'off';
   talkBtn.dataset.state = state;
   talkBtn.disabled = state === 'busy';
-  const label = { idle: 'Tap to talk', recording: 'Listening… tap to send', busy: `${_buddyName} is answering…` }[state] || '';
+  const label = {
+    listening: 'Listening… just talk',
+    hearing:   'Hearing you… tap to send now',
+    busy:      `${_buddyName} is thinking…`,
+    speaking:  `${_buddyName} is talking · tap to cut in`,
+  }[state] || '';
   talkBtn.querySelector('.talk-label').textContent = label;
-  talkBtn.setAttribute('aria-label', state === 'recording' ? 'Done talking' : 'Talk to ' + _buddyName);
+  talkBtn.setAttribute('aria-label', {
+    hearing: 'Send what you said now', speaking: `Interrupt ${_buddyName}`,
+  }[state] || label);
 }
-/** Ready for the user's next turn. */
-function resumeListening(keepCaption, force) {
+/** Your turn: open the mic and listen. */
+function resumeListening(keepCaption) {
   if (!sessionActive || callMode() !== 'call') return;
-  // The buddy finishing (or being cut off) must not end a turn the user is taking.
-  if (!force && (talkState === 'recording' || talkState === 'busy')) return;
+  if (talkState === 'busy' || listener.listening) return;
+  if (voice.speaking) return;   // it resumes when the buddy finishes
   if (!keepCaption && caption && caption.dataset.state !== 'heard') setCaption('');
-  setTalk('idle');
-  listener.warm();
+  setTalk('listening');
+  listener.start();
 }
 function talkPressed() {
   if (!sessionActive || callMode() !== 'call') return;
-  if (talkState === 'recording') { listener.finish(); return; }
-  if (talkState !== 'idle') return;
-  // Talking over the buddy stops it, like on a real call.
-  if (typeof voice !== 'undefined') voice.cancel();
-  if (typeof samTalkStop === 'function') samTalkStop();
-  setTalk('recording');
-  setCaption('Go ahead. Tap again when you\'re done.', 'listening');
-  listener.start({ manual: true });
+  if (talkState === 'hearing') { listener.finish(); return; }
+  if (talkState === 'speaking') {
+    // Cutting in, like on a real call: stop the buddy and listen.
+    speakToken++;
+    voice.cancel();
+    samTalkStop();
+    setTalk('off');
+    resumeListening();
+  }
 }
 if (talkBtn) talkBtn.addEventListener('click', talkPressed);
-// Space: tap to start/send, or hold while talking and let go to send.
-let spaceDownAt = 0;
-function spaceIsOurs(e) {
-  if (e.code !== 'Space' || callMode() !== 'call' || !sessionActive) return false;
-  const t = e.target;
-  return !(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName)));
-}
 document.addEventListener('keydown', e => {
-  if (!spaceIsOurs(e)) return;
+  if (e.code !== 'Space' || callMode() !== 'call' || !sessionActive || e.repeat) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName))) return;
   e.preventDefault();
-  if (e.repeat) return;
-  spaceDownAt = talkState === 'idle' ? performance.now() : 0;
   talkPressed();
 });
-document.addEventListener('keyup', e => {
-  if (!spaceIsOurs(e)) return;
-  e.preventDefault();
-  // Held for a while (push-to-talk): letting go sends. A quick tap keeps recording.
-  if (spaceDownAt && performance.now() - spaceDownAt > 600 && talkState === 'recording') listener.finish();
-  spaceDownAt = 0;
-});
 listener.on({
-  onSpeechStart: () => setCaption('Hearing you…', 'hearing'),
-  onBlip: () => {
-    setCaption("Didn't hear anything. Tap to try again.", 'listening');
-    resumeListening(true, true);
-  },
-  onFinal: wav => {
+  onSpeechStart: () => { setTalk('hearing'); setCaption('Hearing you…', 'hearing'); },
+  onBlip: () => { if (talkState === 'hearing') setTalk('listening'); },
+  onFinal: (wav, samples) => {
     setTalk('busy');
     setCaption(`${_buddyName} is thinking…`, 'thinking');
+    emotionService.addVoiceTurn(samples);   // the tone of your voice, for the next mood reading
     chatService.sendVoice(wav);
   },
   onSilentMic: () => {
@@ -213,20 +221,16 @@ listener.on({
     chatService.appendSystem(msg);
     localStorage.setItem(MODE_KEY, 'chat');
     applyMode();
+    openChat();
   },
 });
-// The reply is in: the user may tap to answer (or interrupt) while the buddy speaks.
-window.onVoiceHeard = t => { setCaption(`“${t}”`, 'heard'); setTalk('idle'); };
-window.onVoiceEmpty = () => { setCaption("Didn't catch that. Tap to try again.", 'listening'); resumeListening(true, true); };
-window.onChatFailed = () => { if (callMode() === 'call') resumeListening(true, true); };
+// The reply is in: show what was heard; the buddy speaks next, then it's your turn again.
+window.onVoiceHeard = t => { setCaption(`“${t}”`, 'heard'); setTalk('off'); };
+window.onVoiceEmpty = () => { setTalk('off'); setCaption("Didn't catch that. Go ahead, I'm listening.", 'listening'); resumeListening(true); };
+window.onChatFailed = () => { if (callMode() === 'call') { setTalk('off'); resumeListening(true); } };
 function applyMode() {
   const call = callMode() === 'call';
-  if (modeBtn) {
-    modeBtn.classList.toggle('on', call);
-    modeBtn.setAttribute('aria-pressed', String(call));
-    const tip = call ? 'Call mode: talk out loud' : 'Chat mode: type';
-    modeBtn.dataset.tip = tip; modeBtn.setAttribute('aria-label', tip);
-  }
+  document.body.classList.toggle('in-call', sessionActive && call);
   if (!sessionActive) { listener.release(); setTalk('off'); setCaption(''); return; }
   if (call) {
     if (typeof voice !== 'undefined' && !voice.enabled) { voice.setEnabled(true); renderVoiceBtn(); }
@@ -237,15 +241,44 @@ function applyMode() {
     setCaption('');
   }
 }
-if (modeBtn) {
-  if (!listener.supported) {
-    modeBtn.disabled = true;
-    modeBtn.dataset.tip = "Call mode needs Chrome or Edge";
+
+// ── Start: pick a call or a chat ──
+const modeSheet = document.getElementById('modeSheet');
+function openModeSheet() {
+  if (!modeSheet) { startSession(); return; }
+  const callBtn = document.getElementById('pickCall');
+  if (callBtn) {
+    callBtn.disabled = !listener.supported;
+    const note = callBtn.querySelector('.pick-note');
+    if (note && !listener.supported) note.textContent = 'Needs a browser with mic support';
   }
-  modeBtn.addEventListener('click', () => {
-    localStorage.setItem(MODE_KEY, callMode() === 'call' ? 'chat' : 'call');
-    applyMode();
-  });
+  const title = document.getElementById('msTitle');
+  if (title) title.textContent = `How do you want to talk with ${_buddyName}?`;
+  const hasPick = !!localStorage.getItem(MODE_KEY);
+  modeSheet.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('last', hasPick && b.dataset.mode === callMode()));
+  modeSheet.hidden = false;
+  requestAnimationFrame(() => modeSheet.classList.add('open'));
+  const first = modeSheet.querySelector(`[data-mode="${callMode()}"]`) || modeSheet.querySelector('[data-mode]');
+  if (first) first.focus();
+}
+function closeModeSheet() {
+  if (!modeSheet) return;
+  modeSheet.classList.remove('open');
+  modeSheet.hidden = true;
+  sessionBtn.focus();
+}
+if (modeSheet) {
+  modeSheet.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+    localStorage.setItem(MODE_KEY, b.dataset.mode);
+    // Phones only let a page speak if a tap started it: unlock the voice inside this tap.
+    if (typeof voice !== 'undefined') voice.unlock();
+    closeModeSheet();
+    startSession();
+  }));
+  modeSheet.addEventListener('click', e => { if (e.target === modeSheet) closeModeSheet(); });
+  const cancel = document.getElementById('modeCancel');
+  if (cancel) cancel.addEventListener('click', closeModeSheet);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modeSheet.hidden) closeModeSheet(); });
 }
 
 // ── Voice mute toggle ──
@@ -290,9 +323,21 @@ if (audioBtn) audioBtn.addEventListener('click', async () => {
 const sessionBtn = document.getElementById('sessionBtn');
 sessionBtn.addEventListener('click', () => {
   if (sessionEnding || sessionStarting) return;
-  if (!sessionActive) startSession();
+  if (!sessionActive) openModeSheet();
   else endSession();
 });
+
+// ── Keep the screen awake during a session (phones dim and lock mid-call otherwise) ──
+let wakeLock = null;
+async function holdScreen() {
+  if (!sessionActive || !('wakeLock' in navigator) || wakeLock) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch (_) { /* not allowed here (e.g. battery saver): fine */ }
+}
+function releaseScreen() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') holdScreen(); });
 
 // ── Status helpers ──
 let liveLabel = 'Live';   // what the status should say again once a dropped connection is back
@@ -314,6 +359,11 @@ async function startSession() {
   feelingBetterOffered = false;
   session.reset();
   setStatus('Live', true);
+  holdScreen();
+  speakToken++;   // a wrap-up note from the last session mustn't carry over
+  if (typeof voice !== 'undefined') voice.cancel();
+  setTalk('off');
+  document.body.classList.toggle('in-call', callMode() === 'call');
 
   sessionBtn.textContent = 'End session';
   sessionBtn.classList.remove('start');
@@ -375,11 +425,11 @@ async function startSession() {
   chatService.appendSystem(`${_buddyName} joined.`);
   chatService.appendAssistant(hello);
   chatService.setOpening(hello);
-  // Call mode: the buddy greets you out loud, then starts listening (never while talking).
+  // Call mode: the buddy greets you out loud, then it's your turn (the mic opens after).
   const isCall = callMode() === 'call';
   if (isCall && typeof voice !== 'undefined' && !voice.enabled) { voice.setEnabled(true); renderVoiceBtn(); }
+  if (isCall) setCaption(hello, 'heard');
   speakAsSam(hello, () => resumeListening());
-  if (isCall) resumeListening();   // the user can answer (or cut in) during the greeting
 
   // Say so up front if the server can't be reached, rather than on the first failed message.
   apiFetch(CONFIG.ENDPOINTS.health, {}, 15000).then(h => {
@@ -414,9 +464,12 @@ async function endSession() {
   if (latency) latency.style.display = 'none';
 
   emotionService.stopTracking();
+  speakToken++;
   listener.release();
   setTalk('off');
   setCaption('');
+  releaseScreen();
+  document.body.classList.remove('in-call');
   emotionService.stopCamera();
 
   const video = document.getElementById('videoEl');
@@ -746,4 +799,4 @@ async function checkHealth(attempt = 0) {
 }
 checkHealth();
 
-applyMode();   // dock button reflects the saved mode
+applyMode();   // nothing is live yet: makes sure the mic is free

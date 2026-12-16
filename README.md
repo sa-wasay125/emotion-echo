@@ -55,7 +55,7 @@ Type to them, or talk out loud like a video call.
     </td>
     <td width="33%" valign="top">
       <h3>Talks like a call</h3>
-      Tap to talk, and your buddy answers out loud with a lip-synced face. Or just type, if you'd rather.
+      Hands-free: just talk, pause, and your buddy answers out loud with a lip-synced face. Or just type, if you'd rather.
     </td>
     <td width="33%" valign="top">
       <h3>Notices when you lift</h3>
@@ -82,7 +82,7 @@ Type to them, or talk out loud like a video call.
 
 ## How it works
 
-Every 10 seconds during a session, the browser reads one camera frame (and, if the mic is on, a short audio clip) with two models running on your own device, fuses the readings into a single mood, and sends only that result (a label and a confidence) to the server. The server tracks how your mood moves over the session and passes it along with your message to the conversational agent.
+Every 10 seconds during a session, the browser reads one camera frame (and, on a call, the tone of what you just said) with two models running on your own device, fuses the readings into a single mood, and sends only that result (a label and a confidence) to the server. The server tracks how your mood moves over the session and passes it along with your message to the conversational agent.
 
 The models were trained in PyTorch and exported to ONNX (`ml/export_onnx.py`) to run in the browser with ONNX Runtime Web. The face model keeps its weights in 16-bit floats to halve the download (172 MB, once, then cached) while computing in full precision. On test images and clips both give the same answer as the PyTorch originals (largest probability difference 0.0007). Face detection uses the same OpenCV Haar cascade, in OpenCV.js, so a frame is cropped exactly as it was in training.
 
@@ -107,16 +107,18 @@ The pipeline is deliberately cautious, because a wrong read is worse than no rea
 
 ## Two ways to talk
 
-Switch with the phone button in the call bar. Your choice is remembered.
+When you start a session you pick **Call** or **Chat**. Your last choice is marked, and the two stay separate: a call has no typing box (the conversation drawer is its transcript), and a chat never uses the mic.
 
 | | **Chat** | **Call** |
 | :-- | :-- | :-- |
-| **You** | type | tap **Talk** (or press <kbd>Space</kbd>), speak, tap again to send. Or hold <kbd>Space</kbd> while you talk |
+| **You** | type | just talk; pause and your buddy answers. Tapping the status chip (or <kbd>Space</kbd>) sends right away |
 | **Your buddy** | replies in the chat (and can read it aloud) | answers out loud, with the words on screen |
-| **Interrupting** | — | tap Talk while your buddy is speaking and they stop to listen |
-| **Best for** | quiet places, or when you'd rather not speak | when you want it to feel like a real call |
+| **Interrupting** | — | tap the chip while your buddy is talking and they stop to listen |
+| **Best for** | quiet places, or when others are around | headphones, or a quiet room |
 
-**How call mode hears you.** The app records from the mic you picked in setup, and Gemini writes down what you said, word for word, in whatever language you speak. It's told to keep only the person talking into the mic, not the TV or people nearby. Your turn starts and ends when you say so, because in a busy room no "you've stopped talking" rule can tell your voice from someone else's.
+**How call mode hears you.** The mic and your buddy's voice take turns, like a walkie-talkie: the mic opens when it's your turn and closes the moment you pause, before your buddy speaks. So your buddy never hears itself, and on a phone with Bluetooth headphones its voice isn't cut off (while a page holds the mic, Android switches the headset into phone-call mode, where the phone's speech voice can't be heard). Gemini writes down what you said, word for word, in whatever language you speak, and is told to keep only the person talking into the mic, not the TV or people nearby. The tone of your voice from that turn feeds the next mood reading.
+
+**On phones.** Speech is unlocked by your tap on Call or Chat (phones only let a page talk after a tap), an on-device voice is used so it works offline, the screen stays awake during a session, and if the phone never reports that speech finished, a timer moves the call on.
 
 **When Gemini is busy.** If the main model is slow to answer, a backup model is asked at the same time and the first answer wins, so one stalled model doesn't stall your call. A normal turn takes about 3 seconds from when you finish to your buddy answering.
 
@@ -150,7 +152,6 @@ Switch with the phone button in the call bar. Your choice is remembered.
 flowchart LR
     subgraph Browser["Your browser · vanilla JS"]
         CAM["Camera frame<br/>every 10s"]
-        MIC["Mic clip<br/>(optional)"]
         subgraph ML["Mood models · ONNX Runtime Web"]
             FACE["Face<br/>ViT · FER2013"]
             AUD["Voice<br/>CNN on mel · RAVDESS"]
@@ -158,7 +159,7 @@ flowchart LR
         end
         STATE[("Session state<br/>held by the browser")]
         UI["Call screen<br/>avatar · chat · wrap-up"]
-        TALK["Tap to talk<br/>(call mode)"]
+        TALK["Hands-free talk<br/>(call mode)"]
     end
 
     HUB[("Model files<br/>Hugging Face Hub")]
@@ -174,7 +175,7 @@ flowchart LR
 
     HUB -. first visit, then cached .-> ML
     CAM --> FACE --> FUSE
-    MIC --> AUD --> FUSE
+    TALK --> AUD --> FUSE
     FUSE -- mood only --> RD
     STATE <--> RD
     STATE <--> CHAT

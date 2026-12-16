@@ -4,6 +4,11 @@
  *
  * Lip-sync: speak() fires onStart/onEnd callbacks so the avatar's mouth
  * animates with the actual audio instead of a fixed timer.
+ *
+ * Phones: speech must be unlocked by a tap (unlock()), Android's speech engine treats
+ * pause() as cancel (so the desktop keep-alive is off there), and onend sometimes never
+ * fires, so a watchdog ends the turn. Bluetooth: the page never holds the mic while the
+ * buddy talks (app.js), or Android would cut this voice off.
  */
 
 const voice = (() => {
@@ -17,7 +22,11 @@ const voice = (() => {
   let enabled = localStorage.getItem(STORAGE_KEY) !== '0';
   let chosen = null;
   let keepAlive = null;
+  let watchdog = null;
   let current = 0;   // token of the utterance that owns the avatar's mouth
+  let speaking = false;
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 
   /* ── Voice selection ──────────────────────────────────────────── */
   function pickVoice() {
@@ -38,7 +47,10 @@ const voice = (() => {
       const m = pool.find(v => v.name && v.name.includes(name));
       if (m) return m;
     }
-    // Cloud/natural voices usually report localService === false.
+    // Phones: an on-device voice works offline and starts at once; network voices can
+    // stay silent there. Desktop: cloud/natural voices (localService === false) sound better.
+    const us = pool.filter(v => /en[-_]US/i.test(v.lang));
+    if (isMobile) return us.find(v => v.localService) || pool.find(v => v.localService) || us[0] || pool[0];
     return pool.find(v => v.localService === false) || pool[0];
   }
 
@@ -66,6 +78,7 @@ const voice = (() => {
   /* ── Chrome cuts off utterances >~15s; nudge it to keep going. ── */
   function startKeepAlive() {
     stopKeepAlive();
+    if (isMobile) return;   // Android treats pause() as cancel: it would cut the voice off
     keepAlive = setInterval(() => {
       if (!supported || !window.speechSynthesis.speaking) { stopKeepAlive(); return; }
       try { window.speechSynthesis.pause(); window.speechSynthesis.resume(); } catch (_) {}
@@ -77,6 +90,8 @@ const voice = (() => {
 
   function cancel() {
     stopKeepAlive();
+    clearTimeout(watchdog);
+    speaking = false;
     if (supported) { try { window.speechSynthesis.cancel(); } catch (_) {} }
   }
 
@@ -107,11 +122,24 @@ const voice = (() => {
       if (ended) return;
       ended = true;
       if (myToken !== current) return;
+      speaking = false;
+      clearTimeout(watchdog);
       stopKeepAlive();
       if (typeof onEnd === 'function') onEnd();
     };
     u.onend = finish;
     u.onerror = finish;
+    // Some phones never fire onend: don't let a call hang waiting for it. Generous, as
+    // ~13 characters a second is slow speech; anything longer is surely over.
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => {
+      if (window.speechSynthesis.speaking && performance.now() - startedAt < 60000) {
+        watchdog = setTimeout(finish, 4000); return;   // still talking: one more grace period
+      }
+      finish();
+    }, 3000 + say.length * 75);
+    const startedAt = performance.now();
+    speaking = true;
 
     try { window.speechSynthesis.resume(); } catch (_) {}
     window.speechSynthesis.speak(u);
@@ -120,6 +148,16 @@ const voice = (() => {
     // Optimistic start (onstart can lag); Avatar.startTalking is idempotent.
     if (typeof onStart === 'function') onStart();
     return true;
+  }
+
+  /** Call inside a tap: phones only allow speech that a user gesture started. */
+  function unlock() {
+    if (!supported) return;
+    try {
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+    } catch (_) {}
   }
 
   function setEnabled(on) {
@@ -133,7 +171,10 @@ const voice = (() => {
   return {
     get supported() { return supported; },
     get enabled() { return enabled; },
+    get speaking() { return speaking; },
+    get isMobile() { return isMobile; },
     speak,
+    unlock,
     cancel,
     setEnabled,
     toggle,

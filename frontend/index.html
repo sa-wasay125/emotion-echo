@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..700,0..100;1,9..144,300..700,0..100&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="css/theme.css?v=38"/>
+  <link rel="stylesheet" href="css/theme.css?v=40"/>
   <style>
     body { height: 100vh; height: 100dvh; overflow: hidden; display: grid; grid-template-rows: 64px 1fr 88px; }
 
@@ -133,10 +133,46 @@
     .talk-btn[hidden] { display: none; }
     .talk-btn kbd { font: inherit; font-size: 0.72rem; color: var(--paper-2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
     .talk-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--paper-2); }
-    .talk-btn[data-state="recording"] { background: var(--clay); border-color: var(--clay); color: #fff; }
-    .talk-btn[data-state="recording"] .talk-dot { background: #fff; animation: eeBreathe 1.2s ease-in-out infinite; }
-    .talk-btn[data-state="recording"] kbd { color: #fff; border-color: rgba(255,255,255,0.5); }
-    .talk-btn[data-state="busy"] { opacity: 0.55; cursor: default; }
+    .talk-btn[data-state="listening"] .talk-dot { background: var(--clay); animation: eeBreathe 1.6s ease-in-out infinite; }
+    .talk-btn[data-state="listening"] { cursor: default; }
+    .talk-btn[data-state="listening"] kbd { display: none; }
+    .talk-btn[data-state="hearing"] { background: var(--clay); border-color: var(--clay); color: #fff; }
+    .talk-btn[data-state="hearing"] .talk-dot { background: #fff; animation: eeBreathe 1.2s ease-in-out infinite; }
+    .talk-btn[data-state="hearing"] kbd { color: #fff; border-color: rgba(255,255,255,0.5); }
+    .talk-btn[data-state="speaking"] .talk-dot { background: var(--paper); }
+    .talk-btn[data-state="busy"] { opacity: 0.6; cursor: default; }
+    .talk-btn[data-state="busy"] kbd { display: none; }
+    @media (hover: none) { .talk-btn kbd { display: none; } }
+    /* In a call the conversation drawer is the transcript: no typing box. */
+    body.in-call .chat-input-row { display: none; }
+
+    /* ── Call or chat picker (Start) ───────────────────────────── */
+    .mode-sheet {
+      position: fixed; inset: 0; z-index: 210; display: flex; align-items: center; justify-content: center; padding: 16px;
+      background: rgba(10, 9, 7, 0.66); backdrop-filter: blur(5px);
+    }
+    .mode-sheet[hidden] { display: none; }
+    .mode-card {
+      width: 100%; max-width: 420px; background: var(--ink-2); border: 1px solid var(--line-2); border-radius: 26px;
+      padding: 24px 22px 20px; box-shadow: 0 30px 80px rgba(0,0,0,0.55);
+      transform: translateY(10px); transition: transform 0.35s var(--ease);
+    }
+    .mode-sheet.open .mode-card { transform: none; }
+    .mode-card h2 { font-family: var(--serif); font-weight: 500; font-size: 1.45rem; letter-spacing: -0.02em; margin: 0 0 16px; }
+    .pick {
+      width: 100%; display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 4px 14px; text-align: left;
+      padding: 14px 16px; margin-bottom: 10px; border-radius: 18px; border: 1px solid var(--line);
+      background: rgba(255,255,255,0.02); color: var(--paper); font: inherit; cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .pick:hover, .pick:focus-visible { border-color: var(--clay); background: rgba(217,135,92,0.08); outline: none; }
+    .pick:disabled { opacity: 0.45; cursor: not-allowed; }
+    .pick svg { grid-row: span 2; width: 26px; height: 26px; justify-self: center; color: var(--clay); }
+    .pick b { font-size: 1.02rem; font-weight: 600; }
+    .pick-note { font-size: 0.84rem; color: var(--paper-2); line-height: 1.35; }
+    .pick.last b::after { content: "last time"; margin-left: 8px; font-size: 0.68rem; font-weight: 500; color: var(--paper-3);
+      border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; vertical-align: 2px; }
+    .mode-cancel { display: block; margin: 4px auto 0; background: none; border: none; color: var(--paper-3); font: inherit; font-size: 0.85rem; padding: 10px; cursor: pointer; }
     @keyframes eeBreathe { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
     .speaking { display: inline-flex; align-items: flex-end; gap: 3px; height: 14px; opacity: 0; transition: opacity 0.3s; }
     .speaking.visible { opacity: 1; }
@@ -374,6 +410,10 @@
       .session-btn { height: 46px; padding: 0 18px; font-size: 0.88rem; }
 
       .wrapup-overlay { align-items: flex-end; padding: 0; }
+      .mode-sheet { align-items: flex-end; padding: 0; }
+      .mode-card { max-width: none; border-radius: 26px 26px 0 0; border-bottom: none; padding: 22px 16px calc(14px + env(safe-area-inset-bottom)); }
+      .pick { padding: 16px 14px; }
+      .talk-btn { bottom: 64px; max-width: calc(100% - 32px); }
       .wrapup-card {
         max-width: none; border-radius: 26px 26px 0 0; border-bottom: none;
         max-height: 92vh; max-height: 92dvh;
@@ -490,8 +530,8 @@
       <span class="speaking" id="samSpeaking" aria-hidden="true"><i></i><i></i><i></i></span>
       <p class="call-caption" id="callCaption" aria-live="polite" hidden></p>
     </div>
-    <button class="talk-btn" id="talkBtn" type="button" data-state="idle" hidden>
-      <span class="talk-dot" aria-hidden="true"></span><span class="talk-label">Tap to talk</span><kbd>Space</kbd>
+    <button class="talk-btn" id="talkBtn" type="button" data-state="off" hidden>
+      <span class="talk-dot" aria-hidden="true"></span><span class="talk-label">Listening… just talk</span><kbd>Space</kbd>
     </button>
   </section>
 
@@ -524,7 +564,7 @@
 
 <!-- ── Dock ── -->
 <nav class="dock" aria-label="Call controls">
-  <button class="dock-btn on" id="audioBtn" type="button" data-tip="Voice sensing" aria-label="Voice sensing">
+  <button class="dock-btn on" id="audioBtn" type="button" data-tip="Read my voice tone in calls" aria-label="Read my voice tone in calls">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
     <span class="slash"></span>
   </button>
@@ -536,9 +576,6 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.3a8 8 0 0 1 0 11.4"/></svg>
     <span class="slash"></span>
   </button>
-  <button class="dock-btn" id="modeBtn" type="button" data-tip="Chat mode: type" aria-label="Chat mode: type" aria-pressed="false">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h3.2l1.6 4-2 1.3a11 11 0 0 0 5 5l1.3-2 4 1.6V17a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
-  </button>
   <button class="dock-btn" id="chatToggle" type="button" data-tip="Conversation" aria-label="Conversation">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.5c0 3.9-3.6 7-8 7-1.2 0-2.3-.2-3.3-.6L4 20l1.2-3.6A6.6 6.6 0 0 1 4 12.5c0-3.9 3.6-7 8-7s8 3.1 8 7z"/></svg>
     <span class="chat-unread" id="chatUnread">0</span>
@@ -546,6 +583,24 @@
   <span class="dock-sep" aria-hidden="true"></span>
   <button class="session-btn start" id="sessionBtn" type="button">Start session</button>
 </nav>
+
+<!-- ── Call or chat (shown by Start) ── -->
+<div class="mode-sheet" id="modeSheet" hidden>
+  <div class="mode-card" role="dialog" aria-modal="true" aria-labelledby="msTitle">
+    <h2 id="msTitle">How do you want to talk?</h2>
+    <button class="pick" id="pickCall" type="button" data-mode="call">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h3.2l1.6 4-2 1.3a11 11 0 0 0 5 5l1.3-2 4 1.6V17a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
+      <b>Call</b>
+      <span class="pick-note">Talk out loud, hands-free. Pause and your buddy answers. Best with headphones.</span>
+    </button>
+    <button class="pick" type="button" data-mode="chat">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12.5c0 3.9-3.6 7-8 7-1.2 0-2.3-.2-3.3-.6L4 20l1.2-3.6A6.6 6.6 0 0 1 4 12.5c0-3.9 3.6-7 8-7s8 3.1 8 7z"/></svg>
+      <b>Chat</b>
+      <span class="pick-note">Type your messages. Good for quiet places or when others are around.</span>
+    </button>
+    <button class="mode-cancel" type="button" id="modeCancel">Not now</button>
+  </div>
+</div>
 
 <!-- ── Session wrap-up ── -->
 <div class="wrapup-overlay" id="wrapupOverlay" aria-hidden="true">
@@ -591,15 +646,15 @@
   </div>
 </div>
 
-<script src="js/config.js?v=38"></script>
-<script src="js/buddies.js?v=38"></script>
-<script src="js/session.js?v=38"></script>
-<script src="js/mood-model.js?v=38"></script>
-<script src="js/avatar.js?v=38"></script>
-<script src="js/voice.js?v=38"></script>
-<script src="js/emotion.js?v=38"></script>
-<script src="js/listen.js?v=38"></script>
-<script src="js/chat.js?v=38"></script>
-<script src="js/app.js?v=38"></script>
+<script src="js/config.js?v=40"></script>
+<script src="js/buddies.js?v=40"></script>
+<script src="js/session.js?v=40"></script>
+<script src="js/mood-model.js?v=40"></script>
+<script src="js/avatar.js?v=40"></script>
+<script src="js/voice.js?v=40"></script>
+<script src="js/emotion.js?v=40"></script>
+<script src="js/listen.js?v=40"></script>
+<script src="js/chat.js?v=40"></script>
+<script src="js/app.js?v=40"></script>
 </body>
 </html>
