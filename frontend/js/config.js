@@ -33,6 +33,7 @@ const CONFIG = {
     chatMessage:    '/chat/message',
     chatWrapup:     '/chat/wrapup',
     chatVoice:      '/chat/voice',
+    chatSpeak:      '/chat/speak',
   },
 
   /** Default detection interval (ms) */

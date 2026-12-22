@@ -64,8 +64,8 @@ Type to them, or talk out loud like a video call.
   </tr>
   <tr>
     <td valign="top">
-      <h3>Six buddies</h3>
-      Max, Sam, Leo, Mia, Jay and Ava, each with their own way of talking and their own greeting.
+      <h3>Three buddies</h3>
+      Sam, Leo and Mia, each with their own voice, way of talking and greeting.
     </td>
     <td valign="top">
       <h3>Honest about doubt</h3>
@@ -91,7 +91,8 @@ The models were trained in PyTorch and exported to ONNX (`ml/export_onnx.py`) to
 | **Face** | Vision Transformer (`google/vit-base-patch16-224`), fine-tuned | FER2013 | 7 emotions |
 | **Voice** | Compact CNN on log-mel spectrograms | RAVDESS | 8 emotions, mapped onto the face labels |
 | **Fusion** | Weighted late fusion: 0.85 face, 0.15 voice | — | one mood with a confidence |
-| **Conversation** | Gemini (`gemini-2.5-flash`, with fallbacks) | — | a reply in your buddy's voice |
+| **Conversation** | Gemini (`gemini-2.5-flash`, with fallbacks) | — | a reply in your buddy's style |
+| **Speech** | Murf (`falcon-2.1`), one voice per buddy | — | the reply, spoken aloud |
 
 The pipeline is deliberately cautious, because a wrong read is worse than no read:
 
@@ -118,7 +119,9 @@ When you start a session you pick **Call** or **Chat**. Your last choice is mark
 
 **How call mode hears you.** The mic and your buddy's voice take turns, like a walkie-talkie: the mic opens when it's your turn and closes the moment you pause, before your buddy speaks. So your buddy never hears itself, and on a phone with Bluetooth headphones its voice isn't cut off (while a page holds the mic, Android switches the headset into phone-call mode, where the phone's speech voice can't be heard). Gemini writes down what you said, word for word, in whatever language you speak, and is told to keep only the person talking into the mic, not the TV or people nearby. The tone of your voice from that turn feeds the next mood reading.
 
-**On phones.** Speech is unlocked by your tap on Call or Chat (phones only let a page talk after a tap), an on-device voice is used so it works offline, the screen stays awake during a session, and if the phone never reports that speech finished, a timer moves the call on.
+**Every buddy has their own voice.** Replies are spoken by [Murf](https://murf.ai/api), a different voice for each buddy (`backend/api/speech.py`). The server asks for the audio, so the key never reaches the browser. If Murf is slow, down or not set up, the device's own voice says the line instead.
+
+**On phones.** Speech is unlocked by your tap on Call or Chat (phones only let a page talk after a tap), the screen stays awake during a session, and if the phone never reports that speech finished, a timer moves the call on.
 
 **When Gemini is busy.** If the main model is slow to answer, a backup model is asked at the same time and the first answer wins, so one stalled model doesn't stall your call. A normal turn takes about 3 seconds from when you finish to your buddy answering.
 
@@ -126,7 +129,7 @@ When you start a session you pick **Call** or **Chat**. Your last choice is mark
 
 ## What a session feels like
 
-1. **Pick a buddy.** Six buddies (Max, Sam, Leo, Mia, Jay, Ava), each with their own way of talking. Setup also checks your camera and mic up front, and lets you choose which ones to use. Virtual devices (OBS, Iriun, VB-Audio) are skipped by default, so you get your real camera and mic.
+1. **Pick a buddy.** Three buddies: Sam (warm and steady), Leo (bold and honest) and Mia (calm and gentle), each with their own voice. Setup also checks your camera and mic up front, and lets you choose which ones to use. Virtual devices (OBS, Iriun, VB-Audio) are skipped by default, so you get your real camera and mic.
 2. **Start a session.** Your buddy says hello. With camera access you get live mood reads; without it, the session falls back to chat only.
 3. **Talk.** Type, or switch to call mode and talk out loud. Replies are shaped by your mood and how it is trending, and are spoken aloud with lip-synced animation.
 4. **Feeling better.** Once you've been low during a session and then lift (by the sensors or in your own words), your buddy notices once and asks if you'd like to keep going or wrap up.
@@ -194,7 +197,7 @@ The API keeps nothing between requests, so it can run as serverless functions: t
 
 ## Deploying
 
-The live app runs on free tiers: the site and API on **Vercel** (`vercel.json`, entry point `api/index.py`, with only the light Python dependencies in the root `requirements.txt`), and the model files on the **Hugging Face Hub** ([sa-wasay/emotion-echo-models](https://huggingface.co/sa-wasay/emotion-echo-models)). Set `GEMINI_API_KEY` in the Vercel project's environment variables and deploy with `vercel deploy --prod`.
+The live app runs on free tiers: the site and API on **Vercel** (`vercel.json`, entry point `api/index.py`, with only the light Python dependencies in the root `requirements.txt`), and the model files on the **Hugging Face Hub** ([sa-wasay/emotion-echo-models](https://huggingface.co/sa-wasay/emotion-echo-models)). Set `GEMINI_API_KEY` (and `MURF_API_KEY` for the buddies' voices) in the Vercel project's environment variables and deploy with `vercel deploy --prod`.
 
 To rebuild the browser models after retraining: `python ml/export_onnx.py` (writes `ml/onnx/` and checks each export against PyTorch), then upload `face.f16w.onnx` and `audio.onnx` to the model repo. For local development, copy them into `frontend/models/`.
 
@@ -229,6 +232,7 @@ Create `backend/.env`:
 
 ```ini
 GEMINI_API_KEY=your-key-here
+MURF_API_KEY=your-murf-key      # optional: the buddies' real voices
 ```
 
 The frontend's origin (`http://localhost:5500`) is already allowed by the default CORS settings in `backend/config.py`.
@@ -261,6 +265,7 @@ Open **http://localhost:5500**. Onboarding runs the first time. On localhost the
 | `POST` | `/emotion/detect` | Local backend only: one-off emotion detection without session state |
 | `POST` | `/chat/message` | Your message + session mood → buddy's reply, with the feeling-better signal |
 | `POST` | `/chat/voice` | Call mode: one spoken turn (WAV) → what you said + buddy's reply |
+| `POST` | `/chat/speak` | A buddy + a line → the line as MP3 in that buddy's voice |
 | `POST` | `/chat/wrapup` | Ends a session → summary (start/end mood, mix, counts) and a closing note |
 
 Every session call takes the session's `state` and returns it updated. On the live site the API is served under `/api`.
@@ -330,7 +335,7 @@ EmotionEcho is being built as an 18-day project.
 
 EmotionEcho is a companion, **not a medical device and not a therapist.** Reading emotions from faces and voices is imperfect. It varies with lighting, camera angle, accent and culture, and the models here can and will be wrong. Nothing it says is a diagnosis.
 
-Your mood is read on your own device: camera frames and mood-sensing audio never leave your browser, and only the resulting mood (a label and a confidence) is sent to the server. Your messages, and in call mode your recorded turns, are sent to Google's Gemini API to transcribe them and generate replies. Nothing is stored on the server between requests.
+Your mood is read on your own device: camera frames and mood-sensing audio never leave your browser, and only the resulting mood (a label and a confidence) is sent to the server. Your messages, and in call mode your recorded turns, are sent to Google's Gemini API to transcribe them and generate replies. When replies are spoken aloud, their text is sent to Murf to make the audio. EmotionEcho itself stores nothing on the server between requests.
 
 **If you're in crisis or thinking about harming yourself, please reach out to someone now.** In the US, call or text **988**. In the UK and Ireland, call Samaritans at **116 123**. Elsewhere, [findahelpline.com](https://findahelpline.com) lists free, confidential services in your country.
 

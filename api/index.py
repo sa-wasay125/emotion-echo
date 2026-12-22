@@ -3,7 +3,7 @@ EmotionEcho API on Vercel (serverless Python).
 
 Mood is read in the browser (frontend/js/mood-model.js), so the live API is only the
 light part of the backend: session tracking (/emotion/reading) and the Gemini chat
-(/chat/message, /chat/voice, /chat/wrapup). No ML code is loaded here.
+(/chat/message, /chat/voice, /chat/wrapup), and the buddies' Murf voices (/chat/speak). No ML code is loaded here.
 
 Every request carries the session's state and the response returns it updated
 (see Session.to_state), so nothing has to survive between function calls.
@@ -18,7 +18,7 @@ from fastapi import FastAPI                                  # noqa: E402
 from fastapi.responses import JSONResponse                   # noqa: E402
 from loguru import logger                                    # noqa: E402
 
-from backend.api import chat, reading                        # noqa: E402
+from backend.api import chat, reading, speech                        # noqa: E402
 from backend.config import settings                          # noqa: E402
 from backend.models.schemas import HealthResponse            # noqa: E402
 from backend.services.agent_service import agent_service    # noqa: E402
@@ -29,6 +29,7 @@ logger.add(sys.stderr, level="INFO", format="{level: <8} | {name}:{function} - {
 api = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION, docs_url=None, redoc_url=None)
 api.include_router(reading.router)
 api.include_router(chat.router)
+api.include_router(speech.router)
 
 
 @api.get("/health", response_model=HealthResponse)

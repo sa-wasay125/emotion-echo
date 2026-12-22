@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..700,0..100;1,9..144,300..700,0..100&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/theme.css?v=40" />
+  <link rel="stylesheet" href="css/theme.css?v=42" />
   <style>
     body {
       min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
@@ -135,7 +135,8 @@
       body { place-items: start center; padding-top: max(20px, env(safe-area-inset-top)); }
       .ob-top { margin-bottom: 28px; }
       .ob-subtitle { font-size: 0.97rem; }
-      .avatar-grid { grid-template-columns: repeat(2, 1fr); }
+      .avatar-grid { gap: 8px; }
+      .avatar-card { padding: 14px 10px 12px; }
       .check { grid-template-columns: 1fr; }
       .ready { grid-template-columns: 96px 1fr; gap: 16px; }
       .actions { flex-direction: column; align-items: stretch; }
@@ -232,7 +233,7 @@
             <select class="dev-select" id="micSelect" aria-label="Microphone" hidden></select></div></li>
         </ul>
       </div>
-      <p class="check-note">Your mood is read right here in your browser, so your camera never leaves your device. In call mode, what you say is sent to Gemini so your buddy can answer. No camera? You can still chat; mood reads just stay off.</p>
+      <p class="check-note">Your mood is read right here in your browser, so your camera never leaves your device. In call mode, what you say is sent to Gemini so your buddy can answer, and your buddy's lines go to Murf to be spoken. No camera? You can still chat; mood reads just stay off.</p>
       <div class="actions">
         <button class="btn btn-primary" id="btnCheck" type="button">Allow and test</button>
         <button class="link-btn" type="button" id="btnSkipCheck">Skip for now</button>
@@ -259,9 +260,9 @@
     </section>
   </main>
 
-  <script src="js/config.js?v=40"></script>
-  <script src="js/buddies.js?v=40"></script>
-  <script src="js/avatar.js?v=40"></script>
-  <script src="js/onboarding.js?v=40"></script>
+  <script src="js/config.js?v=42"></script>
+  <script src="js/buddies.js?v=42"></script>
+  <script src="js/avatar.js?v=42"></script>
+  <script src="js/onboarding.js?v=42"></script>
 </body>
 </html>

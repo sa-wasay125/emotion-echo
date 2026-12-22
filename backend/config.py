@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     # API Keys
     GOOGLE_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
+    MURF_API_KEY: str = ""   # buddy voices; without it the browser's own voice is used
+    MURF_MODEL: str = "falcon-2.1"
+    MURF_URL: str = "https://global.api.murf.ai/v1/speech/stream"
 
     # ML Models — relative to repository root (parent of backend/)
     ML_PATH: str = "ml"

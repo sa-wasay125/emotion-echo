@@ -13,7 +13,7 @@ from backend.config import settings
 from backend.models.schemas import HealthResponse
 from backend.services.ml_service import ml_service
 from backend.services.agent_service import agent_service
-from backend.api import emotion, chat, reading
+from backend.api import emotion, chat, reading, speech
 
 # Configure logging
 logger.remove()
@@ -46,6 +46,7 @@ app.add_middleware(
 app.include_router(emotion.router)
 app.include_router(reading.router)
 app.include_router(chat.router)
+app.include_router(speech.router)
 
 
 @app.on_event("startup")

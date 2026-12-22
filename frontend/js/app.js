@@ -102,13 +102,13 @@ function samTalkStop() {
 
 /**
  * Speak a line as the buddy; lip-syncs to audio, or falls back to a timed pulse.
- * onDone runs when it finishes. In a call the mic is freed first: on a phone with a
+ * onStart runs when sound starts, onDone when it finishes. In a call the mic is freed first: on a phone with a
  * Bluetooth headset an open mic keeps the headset in phone-call mode, where this voice
  * can't be heard, and switching back takes a moment.
  */
 const BT_SETTLE_MS = 700;
 let speakToken = 0;
-function speakAsSam(text, onDone) {
+function speakAsSam(text, onDone, onStart) {
   const my = ++speakToken;
   const done = () => {
     if (my !== speakToken) return;
@@ -121,10 +121,11 @@ function speakAsSam(text, onDone) {
   const wait = voice.isMobile ? Math.max(0, BT_SETTLE_MS - listener.closedAgo) : 0;
   setTimeout(() => {
     if (my !== speakToken) return;
-    const willSpeak = typeof voice !== 'undefined' && voice.speak(text, { onStart: samTalkStart, onEnd: done });
+    const started = () => { samTalkStart(); if (onStart) onStart(); };
+    const willSpeak = typeof voice !== 'undefined' && voice.speak(text, { onStart: started, onEnd: done });
     if (willSpeak) { if (sessionActive && callMode() === 'call') setTalk('speaking'); return; }
     // Muted or TTS unavailable: pulse the mouth for a believable beat.
-    samTalkStart();
+    started();
     const ms = Math.min(4000, 1200 + (text ? String(text).length * 22 : 1800));
     setTimeout(done, ms);
   }, wait);
@@ -401,7 +402,6 @@ async function startSession() {
     const video = document.getElementById('videoEl');
     if (video) video.classList.add('active');
     if (noCam) noCam.style.display = 'none';
-    emotionService.startTracking();   // also starts the one-time mood model download
   } else {
     // Chat-only mode: no camera means no mood reads, but Sam still talks.
     if (controls) controls.style.display = 'none';
@@ -429,7 +429,12 @@ async function startSession() {
   const isCall = callMode() === 'call';
   if (isCall && typeof voice !== 'undefined' && !voice.enabled) { voice.setEnabled(true); renderVoiceBtn(); }
   if (isCall) setCaption(hello, 'heard');
-  speakAsSam(hello, () => resumeListening());
+  // Loading the mood models freezes the page for a few seconds, which would hold the hello
+  // back, so mood reading starts once the buddy is heard (or after 5 s regardless).
+  const myRun = session.id;
+  const startMood = () => { if (cameraOk && sessionActive && session.id === myRun) emotionService.startTracking(); };
+  setTimeout(startMood, 5000);
+  speakAsSam(hello, () => resumeListening(), startMood);
 
   // Say so up front if the server can't be reached, rather than on the first failed message.
   apiFetch(CONFIG.ENDPOINTS.health, {}, 15000).then(h => {
@@ -677,7 +682,8 @@ if (wrapupEl) {
   document.getElementById('wuNew').addEventListener('click', () => {
     if (typeof voice !== 'undefined') voice.cancel();
     samTalkStop();
-    startSession();
+    closeWrapup();
+    openModeSheet();
   });
   wrapupEl.addEventListener('click', e => { if (e.target === wrapupEl) document.getElementById('wuClose').click(); });
   document.addEventListener('keydown', e => {

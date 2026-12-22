@@ -428,3 +428,43 @@ def test_vercel_api_serves_session_routes_under_api_prefix():
             assert (await c.post("/api/emotion/realtime")).status_code == 404
             assert (await c.get("/health")).status_code == 404
     asyncio.run(run())
+
+
+# ── Buddy voices (Murf) ──
+
+def _speak(body, headers=None):
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            return await c.post("/chat/speak", json=body, headers=headers or {})
+    return asyncio.run(run())
+
+
+def test_speak_uses_the_buddys_own_voice(monkeypatch):
+    from backend.api import speech
+    sent = {}
+
+    def fake_post(url, json, headers):
+        sent.update(json)
+        return httpx.Response(200, content=b"mp3")
+
+    monkeypatch.setattr(speech.settings, "MURF_API_KEY", "test")
+    monkeypatch.setattr(speech._http, "post", fake_post)
+    r = _speak({"buddy_id": "leo", "text": "Hey."})
+    assert r.status_code == 200 and r.content == b"mp3" and r.headers["content-type"] == "audio/mpeg"
+    assert sent["voiceId"] == speech.BUDDY_VOICES["leo"]["voiceId"]
+    assert len({v["voiceId"] for v in speech.BUDDY_VOICES.values()}) == 3
+
+
+def test_speak_failures_are_503_so_the_browser_falls_back(monkeypatch):
+    from backend.api import speech
+    monkeypatch.setattr(speech.settings, "MURF_API_KEY", "test")
+    monkeypatch.setattr(speech._http, "post", lambda *a, **k: httpx.Response(402))
+    assert _speak({"buddy_id": "mia", "text": "Hi."}).status_code == 503
+    monkeypatch.setattr(speech.settings, "MURF_API_KEY", "")
+    assert _speak({"buddy_id": "mia", "text": "Hi."}).status_code == 503
+
+
+def test_speak_rejects_misuse():
+    assert _speak({"buddy_id": "nobody", "text": "Hi."}).status_code == 422
+    assert _speak({"buddy_id": "mia", "text": "x" * 5000}).status_code == 422
+    assert _speak({"buddy_id": "mia", "text": "Hi."}, {"sec-fetch-site": "cross-site"}).status_code == 403
