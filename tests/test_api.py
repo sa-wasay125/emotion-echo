@@ -468,3 +468,25 @@ def test_speak_rejects_misuse():
     assert _speak({"buddy_id": "nobody", "text": "Hi."}).status_code == 422
     assert _speak({"buddy_id": "mia", "text": "x" * 5000}).status_code == 422
     assert _speak({"buddy_id": "mia", "text": "Hi."}, {"sec-fetch-site": "cross-site"}).status_code == 403
+
+
+def test_speak_retries_a_dead_kept_open_connection(monkeypatch):
+    from backend.api import speech
+    calls = []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.RemoteProtocolError("server disconnected")
+        return httpx.Response(200, content=b"mp3")
+
+    monkeypatch.setattr(speech.settings, "MURF_API_KEY", "test")
+    monkeypatch.setattr(speech._http, "post", flaky)
+    assert _speak({"buddy_id": "mia", "text": "Hi."}).status_code == 200 and len(calls) == 2
+
+
+def test_support_mode_only_when_asked_for():
+    from backend.services.agent_service import agent_service
+    args = ("neutral", None, "stable", "hello")
+    assert "SUPPORT MODE" in agent_service._build_system_prompt(*args, support=True)
+    assert "SUPPORT MODE" not in agent_service._build_system_prompt(*args)

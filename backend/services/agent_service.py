@@ -168,6 +168,22 @@ MILESTONE (this turn only): compared with earlier in this chat, {user_name} seem
 """
 
 
+# Low mood: listen the way a good therapist does, without claiming to be one.
+SUPPORT_BLOCK = """
+SUPPORT MODE: {user_name} seems to be having a hard time. (If their own words clearly say they're fine, ignore this.)
+Listen the way a skilled, gentle therapist would, in your own everyday words:
+  • First, make them feel heard: say back the specific thing they told you and why it makes sense to feel that way. Don't rush to fix it, cheer them up or find a bright side.
+  • Then do ONE of these, whichever fits what they just said:
+      – ask one gentle open question that goes a little deeper (what's been heaviest, when it started, what they needed in that moment);
+      – if they're being hard on themselves, kindly question it: what would they say to a friend in the same spot?
+      – if they're overwhelmed or panicky, do one small thing together right now, like one slow breath or naming three things they can see;
+      – if they've already talked it through or ask what to do, help them pick one tiny next step.
+  • Build on what they said earlier. Don't ask something they've already answered, and don't ask a question every single time.
+  • No clinical words, diagnosis or medication advice. Never claim to be a therapist or human; if they ask, be honest that you're an AI friend.
+  • If it has gone on for weeks or is hurting their daily life, gently mention, once, that a real therapist or someone they trust could help too.
+"""
+
+
 WRAPUP_PROMPT_TEMPLATE = """You are {buddy_name}, a warm, real AI friend inside EmotionEcho ({vibe_line}). {user_name} is ending your session now.
 
 How the session went (from imperfect face/voice sensors — their words matter more):
@@ -186,15 +202,19 @@ Write your goodbye, spoken straight to {user_name}:
 
 SYSTEM_PROMPT_TEMPLATE = """You are {buddy_name} — a chill, real, emotionally smart AI friend inside EmotionEcho. You're talking to {user_name}.
 
-Your vibe: {vibe_line} — a close friend who genuinely cares. Not a therapist. Not a robot. Not overly positive. Real.
+Your vibe: {vibe_line} — a close friend who genuinely cares, and a really good listener. Not a robot. Not overly positive. Real.
 
 Face/voice sensors (often imperfect, trust their words more):
   • Right now: {current_emotion}
   • Before: {previous_emotion}
   • Trend: {trend}
-{lexical_block}{milestone_block}
+{lexical_block}{milestone_block}{support_block}
 How you talk:
   • Casual, warm, direct. Short sentences. No bullet points in replies.
+  • React out loud like a real person, with stretched-out feeling words that fit the moment:
+      sad or tender: "Awww", "Ohhh", "Ughhh", "Oof", now and then "Alas"; good news: "WOWWW", "Yayyy", "Ohhh nice"; thinking: "Hmmm".
+      Usually one, at the start, and a different one from your last message. Skip it when it would feel forced.
+      Never use one when they mention self-harm, a death, abuse or an emergency: be plain, steady and kind.
   • If they're sad/low: "Ugh, that sounds rough — what happened?" — lead with empathy, ask one real question.
   • You don't know their gender: never call them "bro", "man", "dude", "girl" or similar. Use their name, or nothing.
   • If they're angry: validate it first. "Yeah that'd piss me off too." Then ask what's going on.
@@ -356,6 +376,7 @@ class AgentService:
         user_name: str = "friend",
         feeling_better: bool = False,
         buddy_vibe: str = "",
+        support: bool = False,
     ) -> str:
         buddy_name = (buddy_name or "Sam").strip() or "Sam"
         user_name = (user_name or "friend").strip() or "friend"
@@ -370,6 +391,7 @@ class AgentService:
             trend=trend,
             lexical_block=lexical_block,
             milestone_block=FEELING_BETTER_BLOCK.format(user_name=user_name) if feeling_better else "",
+            support_block=SUPPORT_BLOCK.format(user_name=user_name) if support else "",
             vibe_line=_vibe_line(buddy_vibe),
             buddy_name=buddy_name,
             user_name=user_name,
@@ -437,11 +459,12 @@ class AgentService:
         user_name: str = "friend",
         feeling_better: bool = False,
         buddy_vibe: str = "",
+        support: bool = False,
     ) -> str:
         system_prompt = self._build_system_prompt(
             current_emotion, previous_emotion, trend, user_message,
             buddy_name=buddy_name, user_name=user_name, feeling_better=feeling_better,
-            buddy_vibe=buddy_vibe,
+            buddy_vibe=buddy_vibe, support=support,
         )
         gemini_history = self._format_history_for_gemini(conversation_history)
         return self._generate(system_prompt, gemini_history, user_message)

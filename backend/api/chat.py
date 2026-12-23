@@ -85,6 +85,13 @@ async def chat_message(request: ChatRequest):
     if not says_better and words_signal_low(request.user_message):
         session.mark_low("words")
     feeling_better = session.check_feeling_better(words_say_better=says_better)
+    # Listen like a therapist while they're low: from what they say (until they feel better),
+    # or a sad face.
+    support = not says_better and not feeling_better and (
+        words_signal_low(request.user_message)
+        or (session.low_source == "words" and not session.feeling_better_fired)
+        or current_emotion == "sad"
+    )
 
     try:
         # Gemini calls block for seconds; run them on a worker thread so mood scans keep flowing.
@@ -99,6 +106,7 @@ async def chat_message(request: ChatRequest):
             user_name=request.user_name or "friend",
             buddy_vibe=request.buddy_vibe,
             feeling_better=feeling_better,
+            support=support,
         )
     except AgentQuotaError as e:
         _undo_milestone(session, feeling_better, was_low)

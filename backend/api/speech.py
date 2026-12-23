@@ -46,10 +46,16 @@ def synthesize(buddy_id: str, text: str) -> bytes:
         "sampleRate": 24000,
         "channelType": "MONO",
     }
-    try:
-        r = _http.post(settings.MURF_URL, json=body, headers={"api-key": settings.MURF_API_KEY.strip()})
-    except httpx.HTTPError as e:
-        raise RuntimeError(type(e).__name__) from e
+    for attempt in (1, 2):
+        try:
+            r = _http.post(settings.MURF_URL, json=body, headers={"api-key": settings.MURF_API_KEY.strip()})
+            break
+        except httpx.TimeoutException as e:
+            raise RuntimeError(type(e).__name__) from e
+        except httpx.HTTPError as e:
+            # A kept-open connection can be dead after the serverless function slept: once more.
+            if attempt == 2:
+                raise RuntimeError(type(e).__name__) from e
     if r.status_code != 200 or not r.content:
         raise RuntimeError(f"status {r.status_code}")
     return r.content

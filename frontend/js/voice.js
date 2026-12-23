@@ -25,8 +25,8 @@ const voice = (() => {
   // that a tap has already played (unlock()).
   const player = typeof Audio !== 'undefined' ? new Audio() : null;
   const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
-  const BUDDY_VOICE_TIMEOUT_MS = 7000;
-  const RETRY_AFTER_MS = 60000;
+  const CLIP_TIMEOUT_MS = 12000;   // per try; making a clip takes about a third of its length
+  const RETRY_AFTER_MS = 15000;
   let buddyVoiceOffUntil = 0;   // after a failure, use the device voice for a while
   let request = null;           // AbortController of the line being fetched
   let clipUrl = null;
@@ -80,11 +80,34 @@ const voice = (() => {
     window.speechSynthesis.onvoiceschanged = () => { chosen = pickVoice(); };
   }
 
+  /* ── "AWWW" reads well on screen but gets spelled out letter by letter: say "Aww". ── */
+  const SOUNDS = [
+    [/\baw{2,}\b/gi, 'aww'], [/\bwo+w+\b/gi, 'wow'], [/\bya+y+\b/gi, 'yay'], [/\bu+gh+\b/gi, 'ugh'],
+    [/\bhm{2,}\b/gi, 'hmm'], [/\bo+h{2,}\b/gi, 'oh'], [/\bo{2,}f+\b/gi, 'oof'], [/\bala+s+\b/gi, 'alas'],
+  ];
+  function sayable(text) {
+    return SOUNDS.reduce((t, [re, word]) => t.replace(re, m =>
+      m[0] === m[0].toUpperCase() ? word[0].toUpperCase() + word.slice(1) : word), text);
+  }
+
+  /** Sentence-sized pieces: short enough to be made quickly, long enough to sound natural. */
+  function pieces(text) {
+    const out = [];
+    for (const m of text.match(/.+?(?:[.!?…]+["'”’)]*(?=\s|$)|$)/g) || [text]) {
+      const part = m.trim();
+      if (!part) continue;
+      const last = out.length - 1;
+      if (last >= 0 && out[last].length < (last === 0 ? 30 : 70)) out[last] += ' ' + part;
+      else out.push(part);
+    }
+    return out;
+  }
+
   /* ── Text cleanup (strip emoji + markdown so TTS reads cleanly) ─ */
   function clean(text) {
     let s = String(text == null ? '' : text);
     try { s = s.replace(/\p{Extended_Pictographic}/gu, ''); } catch (_) { /* older engines */ }
-    return s
+    return sayable(s)
       .replace(/[*_`#>~|]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -151,39 +174,86 @@ const voice = (() => {
         if (!line.live()) return;   // cancelled meanwhile
         console.warn('Buddy voice unavailable, using the device voice:', err.message);
         buddyVoiceOffUntil = performance.now() + RETRY_AFTER_MS;
-        speakOnDevice(say, line);
+        speakOnDevice(err.unsaid || say, line);   // only what hasn't been said yet
       });
     } else speakOnDevice(say, line);
     return true;
   }
 
-  /** The buddy's Murf voice. Rejects if it can't start, so the device voice takes over. */
+  /** One piece of a line as audio; a failed or stalled try is repeated once. */
+  async function fetchClip(text, stop) {
+    for (let attempt = 1; ; attempt++) {
+      const ctl = new AbortController();
+      const abort = () => ctl.abort();
+      stop.addEventListener('abort', abort);
+      const timer = setTimeout(abort, CLIP_TIMEOUT_MS);
+      try {
+        const resp = await fetch(CONFIG.API_BASE + CONFIG.ENDPOINTS.chatSpeak, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ buddy_id: currentBuddy().id, text }),
+          signal: ctl.signal,
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return await resp.blob();
+      } catch (err) {
+        if (stop.aborted || attempt >= 2) throw err;
+      } finally {
+        clearTimeout(timer);
+        stop.removeEventListener('abort', abort);
+      }
+      await new Promise(r => setTimeout(r, 300));
+    }
+  }
+
+  function playClip(clip, line) {
+    return new Promise((resolve, reject) => {
+      if (clipUrl) URL.revokeObjectURL(clipUrl);
+      clipUrl = URL.createObjectURL(clip);
+      const over = () => { clearTimeout(watchdog); resolve(); };
+      player.onended = over;
+      player.onerror = () => { clearTimeout(watchdog); reject(new Error('clip would not play')); };
+      player.src = clipUrl;
+      player.play().then(() => {
+        if (!line.live()) return;
+        line.start();
+        // Safety net if a phone pauses the clip and never reports the end.
+        const left = Number.isFinite(player.duration) ? player.duration : 20;
+        clearTimeout(watchdog);
+        if (!player.ended) watchdog = setTimeout(over, left * 1000 + 3000);
+      }).catch(reject);
+    });
+  }
+
+  /**
+   * The buddy's Murf voice, a piece at a time: the first starts quickly and the next is made
+   * while it plays. (A whole reply can take 15 s to make.) Rejects if a piece can't be had;
+   * err.unsaid is what's left, for the device voice.
+   */
   async function speakAsBuddy(say, line) {
     const ctl = request = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), BUDDY_VOICE_TIMEOUT_MS);
-    let clip;
-    try {
-      const resp = await fetch(CONFIG.API_BASE + CONFIG.ENDPOINTS.chatSpeak, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ buddy_id: currentBuddy().id, text: say }),
-        signal: ctl.signal,
-      });
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      clip = await resp.blob();
-    } finally { clearTimeout(timer); }
-    if (!line.live() || request !== ctl) return;
-    request = null;
-    clipUrl = URL.createObjectURL(clip);
-    player.src = clipUrl;
-    player.onended = line.finish;
-    player.onerror = line.finish;
-    await player.play();
-    if (!line.live()) return;
-    line.start();
-    // Safety net if a phone pauses the clip and never reports the end.
-    const left = Number.isFinite(player.duration) ? player.duration : say.length * 0.1;
-    watchdog = setTimeout(line.finish, left * 1000 + 3000);
+    const parts = pieces(say);
+    const get = i => {
+      if (i >= parts.length) return null;
+      const p = fetchClip(parts[i], ctl.signal);
+      p.catch(() => {});   // handled when its turn comes
+      return p;
+    };
+    let next = get(0);
+    for (let i = 0; i < parts.length; i++) {
+      try {
+        const clip = await next;
+        if (!line.live() || request !== ctl) return;
+        next = get(i + 1);
+        await playClip(clip, line);
+      } catch (err) {
+        const e = new Error(err.message);
+        e.unsaid = parts.slice(i).join(' ');
+        throw e;
+      }
+      if (!line.live() || request !== ctl) return;
+    }
+    line.finish();
   }
 
   /** The device's own voice (Web Speech API). */
