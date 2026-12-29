@@ -73,7 +73,7 @@ Type to them, or talk out loud like a video call.
     </td>
     <td valign="top">
       <h3>Stays on your device</h3>
-      The mood models run in your browser, so your camera and mic never leave it. Your history lives there too.
+      The mood models run in your browser, so your camera never leaves it. In a call, what you say goes to Gemini so your buddy can answer.
     </td>
   </tr>
 </table>
