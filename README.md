@@ -151,45 +151,7 @@ When you start a session you pick **Call** or **Chat**. Your last choice is mark
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    subgraph Browser["Your browser · vanilla JS"]
-        CAM["Camera frame<br/>every 10s"]
-        subgraph ML["Mood models · ONNX Runtime Web"]
-            FACE["Face<br/>ViT · FER2013"]
-            AUD["Voice<br/>CNN on mel · RAVDESS"]
-            FUSE{"Weighted fusion<br/>0.85 / 0.15"}
-        end
-        STATE[("Session state<br/>held by the browser")]
-        UI["Call screen<br/>avatar · chat · wrap-up"]
-        TALK["Hands-free talk<br/>(call mode)"]
-    end
-
-    HUB[("Model files<br/>Hugging Face Hub")]
-
-    subgraph API["API · FastAPI on Vercel"]
-        RD["/emotion/reading<br/>smoothing · low point<br/>feeling-better"]
-        CHAT["/chat/message"]
-        VOICE["/chat/voice"]
-        WRAP["/chat/wrapup"]
-    end
-
-    LLM["Gemini agent"]
-
-    HUB -. first visit, then cached .-> ML
-    CAM --> FACE --> FUSE
-    TALK --> AUD --> FUSE
-    FUSE -- mood only --> RD
-    STATE <--> RD
-    STATE <--> CHAT
-    UI -- message --> CHAT
-    TALK -- recording --> VOICE
-    VOICE -- transcribe --> LLM
-    VOICE -- your words --> CHAT
-    CHAT --> LLM
-    WRAP --> LLM
-    LLM -- reply --> UI
-```
+<p align="center"><img src="docs/assets/architecture.png" alt="Architecture: mood models run in the browser and send only the mood to the FastAPI service on Vercel; messages and call recordings go through it to Gemini, which writes the reply." width="100%"></p>
 
 The API keeps nothing between requests, so it can run as serverless functions: the browser holds the session's state (recent moods, the conversation, milestones), sends it with each call and keeps the updated copy that comes back. The server checks everything it receives, so a tampered state can't inject anything.
 
